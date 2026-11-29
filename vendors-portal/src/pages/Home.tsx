@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, BadgeCheck, Clock, UserPlus, Users, Wallet } from 'lucide-react';
 import { useVendorStore, sumsFor } from '@v/store/useVendorStore';
-import { toLocal } from '@v/lib/vendorMath';
 import { FilterTabs, Money, PageHeader, Pager, Stat, StatusPill } from '@v/components/ui-bits';
 import { EarningsChart } from '@v/components/earnings-chart';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -23,7 +22,6 @@ export default function Home(): JSX.Element {
   const subscribed = mine.filter((c) => c.state === 'اشترك').length;
   const myComms = comms.filter((c) => c.vid === v.id);
   const myPayouts = payouts.filter((p) => p.vid === v.id);
-  const minLocal = toLocal(settings.min, v.cur);
 
   const [tab, setTab] = useState('all');
   const [page, setPage] = useState(1);
@@ -33,17 +31,9 @@ export default function Home(): JSX.Element {
   const shown = filtered.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE);
 
   const steps = [
-    { icon: UserPlus, title: 'أضف عميلك', text: 'من صفحة العملاء، وسيصله بريد لإكمال التسجيل.' },
-    { icon: Clock, title: 'عمولة معلّقة', text: `عند دفع أول اشتراك تُسجل عمولتك "معلّقة" لمدة ${settings.hold} يوم.` },
-    {
-      icon: Wallet,
-      title: 'اسحب أرباحك',
-      text: (
-        <>
-          بعدها تصبح "متاحة"، ويمكنك طلب سحبها عند وصولها إلى <Money v={minLocal} cur={v.cur} className="font-medium text-foreground" />.
-        </>
-      ),
-    },
+    { icon: UserPlus, title: 'ادعُ عميلك', text: 'من صفحة العملاء، وسيصله بريد لإكمال التسجيل.' },
+    { icon: Clock, title: 'عمولة مباشرة', text: 'عند دفع عميلك أول اشتراك تُسجَّل عمولتك مباشرة.' },
+    { icon: Wallet, title: 'اسحب أرباحك', text: 'اسحب أرباحك المتاحة مباشرة من صفحة السحب.' },
   ];
 
   return (
@@ -106,7 +96,7 @@ export default function Home(): JSX.Element {
         <CardHeader className="flex flex-col gap-3 space-y-0 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <CardTitle className="text-base">العمولات</CardTitle>
-            <CardDescription>عمولة كل عميل اشترك عن طريقك</CardDescription>
+            <CardDescription>عمولة عملائك</CardDescription>
           </div>
           <FilterTabs
             tabs={TABS}
