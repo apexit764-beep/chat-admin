@@ -77,7 +77,7 @@ const DEFAULT_SETTINGS: AIBalanceSettings = {
   provider: 'OpenAI · gpt-4.1-mini',
   modelName: 'Qhub AI',
   pricePerMillion: 2,
-  packs: [5, 10, 25, 50].map((usd) => ({ id: `pack_${usd}`, usd, active: true })),
+  packs: [5, 10, 25, 50, 100, 200].map((usd) => ({ id: `pack_${usd}`, usd, active: true })),
   minTopup: 5,
   maxTopup: 200,
   minBalance: 0.5,

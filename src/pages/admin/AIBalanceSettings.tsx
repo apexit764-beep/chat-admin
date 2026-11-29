@@ -59,7 +59,7 @@ export default function AIBalanceSettings(): JSX.Element {
     const u = Number(packInput);
     if (!(u > 0)) return showToast('أدخل مبلغاً أكبر من صفر', 'error');
     if (settings.packs.some((p) => p.usd === u)) return showToast('هذه الباقة موجودة بالفعل', 'error');
-    if (settings.packs.length >= MAX_PACKS) return showToast(`الحد الأقصى ${MAX_PACKS} باقات شحن. عدّل باقة موجودة بدل إضافة أخرى`, 'error');
+    if (settings.packs.length >= MAX_PACKS) return showToast(`وصلت للحد الأقصى (${MAX_PACKS} باقات)`, 'error');
     if (u > Number(draft.max)) {
       return showToast(`مبلغ الباقة لا يمكن أن يتجاوز الحد الأقصى للمبلغ الحر (${formatUsd(Number(draft.max))})`, 'error');
     }
@@ -69,6 +69,7 @@ export default function AIBalanceSettings(): JSX.Element {
   };
 
   const activeCount = settings.packs.filter((p) => p.active).length;
+  const packsFull = settings.packs.length >= MAX_PACKS;
 
   /** hide from new subscribers / show again — current subscribers keep their pack either way */
   const togglePack = (usd: number): void => {
@@ -105,9 +106,9 @@ export default function AIBalanceSettings(): JSX.Element {
     if (!positive(draft.price)) return showToast('يجب أن يكون السعر أكبر من صفر', 'error');
     if (!positive(draft.min) || !positive(draft.max)) return showToast('يجب أن تكون القيم أرقاماً أكبر من صفر', 'error');
     if (Number(draft.min) >= Number(draft.max)) return showToast('يجب أن يكون الحد الأدنى أقل من الحد الأقصى', 'error');
-    const biggest = Math.max(...settings.packs.map((p) => p.usd));
+    const biggest = Math.max(0, ...settings.packs.filter((p) => p.active).map((p) => p.usd));
     if (biggest > Number(draft.max)) {
-      return showToast(`الحد الأقصى أقل من أكبر باقة شحن (${formatUsd(biggest)}). عدّل الباقة أو ارفع الحد الأقصى`, 'error');
+      return showToast(`الحد الأقصى أقل من أكبر باقة مفعّلة (${formatUsd(biggest)}). عدّل الباقة أو ارفع الحد الأقصى`, 'error');
     }
     if (draft.negative.trim() === '' || Number.isNaN(Number(draft.negative)) || Number(draft.negative) < 0) {
       return showToast('أقل رصيد مسموح يجب أن يكون رقماً موجباً', 'error');
@@ -196,13 +197,15 @@ export default function AIBalanceSettings(): JSX.Element {
               placeholder="مثلاً 15"
               className="w-40"
               value={packInput}
+              disabled={packsFull}
               onChange={(e) => setPackInput(e.target.value)}
             />
-            <Button size="sm" variant="outline" onClick={addPack} className="gap-1">
+            <Button size="sm" variant="outline" onClick={addPack} disabled={packsFull} className="gap-1">
               <Plus className="h-4 w-4" />
               إضافة باقة
             </Button>
           </div>
+          {packsFull && <p className="text-xs font-medium text-amber-700">وصلت للحد الأقصى ({MAX_PACKS} باقات)</p>}
           <FieldHint>
             مبلغ بالدولار أكبر من صفر، غير مكرر، ولا يتجاوز الحد الأقصى للمبلغ الحر. الحد الأقصى 6 باقات، ولا يمكن حذف باقة.
           </FieldHint>
@@ -212,6 +215,9 @@ export default function AIBalanceSettings(): JSX.Element {
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">المبلغ الحر</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            العميل يقدر يشحن أي مبلغ بين الحدين من كارت «مبلغ آخر» بجانب الباقات.
+          </p>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
@@ -222,7 +228,7 @@ export default function AIBalanceSettings(): JSX.Element {
           <div className="space-y-1.5">
             <Label>الحد الأقصى ($)</Label>
             <Input dir="ltr" type="number" value={draft.max} onChange={(e) => set('max', e.target.value)} />
-            <FieldHint>مطلوب. رقم أكبر من الحد الأدنى، ولا يقل عن أكبر باقة شحن.</FieldHint>
+            <FieldHint>مطلوب. رقم أكبر من الحد الأدنى، ولا يقل عن أكبر باقة مفعّلة.</FieldHint>
           </div>
         </CardContent>
       </Card>
