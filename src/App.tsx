@@ -33,6 +33,7 @@ const AdminVendorDetail = lazy(() => import('@pages/admin/VendorDetail'));
 const AdminVendorPayouts = lazy(() => import('@pages/admin/VendorPayouts'));
 const AdminVendorSettings = lazy(() => import('@pages/admin/VendorSettings'));
 const AdminReferrals = lazy(() => import('@pages/admin/Referrals'));
+const AdminDataSources = lazy(() => import('@pages/admin/DataSources'));
 
 function PageLoader(): JSX.Element {
   return (
@@ -80,6 +81,8 @@ export default function App(): JSX.Element {
           <Route path="/vendors/payouts" element={<AdminVendorPayouts />} />
           <Route path="/vendors/settings" element={<AdminVendorSettings />} />
           <Route path="/referrals" element={<AdminReferrals />} />
+          <Route path="/data-sources" element={<AdminDataSources />} />
+          <Route path="/data-sources/:tab" element={<AdminDataSources />} />
           <Route path="/vendors/:id" element={<AdminVendorDetail />} />
           <Route path="/ai-balance" element={<AIBalanceClients />} />
           <Route path="/ai-balance/settings" element={<AIBalanceSettings />} />

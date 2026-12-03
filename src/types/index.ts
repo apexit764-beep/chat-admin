@@ -195,6 +195,18 @@ export interface PlanLimits {
   emailCampaigns: number;
   /** OTP messages per month sent through the developers API; 0 = the plan does not include the service */
   otpMessages: number;
+  /** data sources (store/ERP/sheet/private API connections) the client may keep; 0 = none */
+  dataSources: number;
+  /** most records synced per source */
+  dataSourceRecords: number;
+  /** searches per month across all sources */
+  dataSourceSearches: number;
+  /** the shortest allowed gap between syncs, in minutes (15, 60, 1440) */
+  dataSourceMinSyncMinutes: number;
+  /** 1 = the private API source is available in the plan */
+  dataSourcePrivateApi: number;
+  /** 1 = the AI assistant may search the sources */
+  dataSourceAssistantSearch: number;
 }
 
 export const UNLIMITED = -1;

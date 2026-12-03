@@ -35,6 +35,7 @@ import {
   Upload,
   Gift,
   Code2,
+  Database,
 } from 'lucide-react';
 import { useAdminStore, TRIAL_DAYS } from '@/store/useAdminStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -44,6 +45,7 @@ import { cn } from '@/lib/utils';
 import { useConfirm } from '@components/ui';
 import { ReferralTab } from '@/components/admin/referrals/ReferralTab';
 import { ClientDevelopersTab } from '@/components/admin/ClientDevelopersTab';
+import { ClientDataSourcesTab } from '@/components/admin/datasources/ClientDataSourcesTab';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -74,7 +76,7 @@ import {
 } from '@/components/ui/dialog';
 import type { ClientStatus, ChannelType, Invoice } from '@/types';
 import { ALL_FEATURE_KEYS, FEATURE_LABELS, featureText, isGranted } from '@/data/planFeatures';
-import { LIMIT_FIELDS, limitText } from '@/utils/planLimits';
+import { LIMIT_FIELDS, fieldText } from '@/utils/planLimits';
 import {
   accountStatusOf,
   accountStatusLabel,
@@ -421,6 +423,7 @@ export default function ClientDetail(): JSX.Element {
               { value: 'attachments', label: 'المرفقات', icon: Paperclip },
               { value: 'referrals', label: 'الترويج', icon: Gift },
               { value: 'developers', label: 'المطورين', icon: Code2 },
+              { value: 'datasources', label: 'مصادر البيانات', icon: Database },
             ].map((tab) => (
               <TabsTrigger
                 key={tab.value}
@@ -673,7 +676,7 @@ export default function ClientDetail(): JSX.Element {
                     {LIMIT_FIELDS.map((f) => (
                       <div key={f.key} className="flex items-center justify-between text-xs">
                         <span className="text-muted-foreground">{f.label}</span>
-                        <span className="font-medium">{limitText(plan.limits[f.key])}</span>
+                        <span className="font-medium">{fieldText(f, plan.limits[f.key])}</span>
                       </div>
                     ))}
                   </div>
@@ -920,6 +923,11 @@ export default function ClientDetail(): JSX.Element {
           {/* Referrals Tab */}
           <TabsContent value="referrals" className="mt-5">
             <ReferralTab clientId={client.id} />
+          </TabsContent>
+
+          {/* Data sources Tab: connections, usage vs plan, quick actions */}
+          <TabsContent value="datasources" className="mt-5">
+            <ClientDataSourcesTab clientId={client.id} plan={plan} />
           </TabsContent>
 
           {/* Developers Tab: OTP API support view */}

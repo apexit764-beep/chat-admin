@@ -263,6 +263,16 @@ const permissionGroups: PermissionGroup[] = [
     ],
   },
   {
+    id: 'integrations_admin',
+    label: 'مصادر البيانات (الإدارة)',
+    permissions: [
+      { id: 'integrations.admin.view', label: 'عرض كل صفحات مصادر البيانات' },
+      { id: 'integrations.admin.platforms', label: 'إدارة المنصات وبيانات OAuth' },
+      { id: 'integrations.admin.control', label: 'الإيقاف وإعادة التفعيل والمزامنة اليدوية' },
+      { id: 'integrations.admin.security', label: 'إعدادات الأمان وسجل التدقيق' },
+    ],
+  },
+  {
     id: 'settings',
     label: 'الإعدادات',
     permissions: [
@@ -309,6 +319,7 @@ const initialRoles: RoleConfig[] = [
       'plan_requests.view', 'plan_requests.approve',
       'industries.view', 'industries.create', 'industries.edit', 'industries.delete',
       'integrations.view', 'integrations.manage',
+      'integrations.admin.view', 'integrations.admin.control',
       'widget.view', 'widget.edit',
       'notifications.view', 'notifications.manage',
       'activity.view', 'activity.export',

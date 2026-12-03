@@ -83,9 +83,12 @@ const actionMeta: Record<ActivityAction, { label: string; icon: React.ElementTyp
   vendor_profile_changed: { label: 'المسوق بالعمولة حدّث بياناته', icon: UserCheck, color: 'text-sky-500 bg-sky-500/10' },
   referral_settings_updated: { label: 'إعدادات المروّجين', icon: Settings, color: 'text-slate-500 bg-slate-500/10' },
   referral_program_toggled: { label: 'تشغيل/إيقاف المروّجين', icon: Shield, color: 'text-amber-500 bg-amber-500/10' },
+  datasource_killed: { label: 'إيقاف/تفعيل مصدر بيانات', icon: Shield, color: 'text-red-500 bg-red-500/10' },
+  datasource_platform_updated: { label: 'إعدادات منصات البيانات', icon: Settings, color: 'text-slate-500 bg-slate-500/10' },
+  datasource_security_updated: { label: 'أمان مصادر البيانات', icon: Shield, color: 'text-amber-500 bg-amber-500/10' },
 };
 
-type ActionFilter = 'all' | 'clients' | 'billing' | 'admin' | 'vendors' | 'referrals' | 'settings';
+type ActionFilter = 'all' | 'clients' | 'billing' | 'admin' | 'vendors' | 'referrals' | 'datasources' | 'settings';
 
 const filterGroups: Record<ActionFilter, { label: string; actions: ActivityAction[] }> = {
   all: { label: 'الكل', actions: [] },
@@ -94,6 +97,7 @@ const filterGroups: Record<ActionFilter, { label: string; actions: ActivityActio
   admin: { label: 'المديرون', actions: ['admin_login', 'admin_logout', 'admin_user_added', 'admin_user_removed'] },
   vendors: { label: 'المسوقون بالعمولة', actions: ['vendor_created', 'vendor_updated', 'vendor_frozen', 'vendor_unfrozen', 'vendor_invite_resent', 'vendor_commission_recorded', 'vendor_commission_cancelled', 'vendor_payout_rejected', 'vendor_payout_transferred', 'vendor_settings_updated', 'vendor_profile_changed'] },
   referrals: { label: 'المروّجون', actions: ['referral_settings_updated', 'referral_program_toggled'] },
+  datasources: { label: 'مصادر البيانات', actions: ['datasource_killed', 'datasource_platform_updated', 'datasource_security_updated'] },
   settings: { label: 'الإعدادات', actions: ['settings_updated', 'paymob_updated'] },
 };
 

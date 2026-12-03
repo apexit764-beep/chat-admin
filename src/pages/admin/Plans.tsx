@@ -22,7 +22,7 @@ import {
 import { useConfirm } from '@components/ui';
 import { useAdminStore } from '@/store/useAdminStore';
 import { ALL_FEATURE_KEYS, FEATURE_LABELS, featureText, isGranted } from '@/data/planFeatures';
-import { LIMIT_FIELDS, limitShort, limitText } from '@/utils/planLimits';
+import { LIMIT_FIELDS, fieldText, limitShort } from '@/utils/planLimits';
 import { useUIStore } from '@/store/useUIStore';
 import { formatMoney } from '@/utils/money';
 import { cn } from '@/lib/utils';
@@ -303,7 +303,7 @@ export default function AdminPlans(): JSX.Element {
                               value={limitShort(p.limits.accounts)}
                               label="حسابات وأرقام"
                               detail={LIMIT_FIELDS.filter((f) => !['conversations', 'agents', 'accounts'].includes(f.key))
-                                .map((f) => `${f.label}: ${limitText(p.limits[f.key])}`)
+                                .map((f) => `${f.label}: ${fieldText(f, p.limits[f.key])}`)
                                 .concat(p.requiresContact ? [] : [
                                   `توكنز مجانية/شهر: ${(p.freeTokensMonthly ?? 0).toLocaleString('en-US')}`,
                                   `توكنز مجانية/سنة: ${(p.freeTokensYearly ?? 0).toLocaleString('en-US')}`,

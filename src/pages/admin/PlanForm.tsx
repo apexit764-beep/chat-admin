@@ -24,6 +24,7 @@ import { Card, CardHeader, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { BilingualInput } from '@/components/ui/bilingual-input';
 import {
   Dialog,
@@ -36,7 +37,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { ALL_FEATURE_KEYS, FEATURE_CATALOG, FEATURE_LABELS, featureText, isGranted } from '@/data/planFeatures';
-import { LIMIT_FIELDS, isLimitReduced, limitText } from '@/utils/planLimits';
+import { LIMIT_FIELDS, SYNC_INTERVALS, fieldText, isFieldReduced } from '@/utils/planLimits';
 
 const MAX_FREE_TOKENS = 1_000_000_000;
 
@@ -116,6 +117,8 @@ export default function PlanForm(): JSX.Element {
         conversations: 3000, messages: -1, accounts: 6, agents: 10,
         contacts: -1, departments: -1, whatsappCampaigns: 6000, emailCampaigns: 6000,
         otpMessages: 2000,
+        dataSources: 3, dataSourceRecords: 50000, dataSourceSearches: 20000,
+        dataSourceMinSyncMinutes: 15, dataSourcePrivateApi: 1, dataSourceAssistantSearch: 1,
       },
       freeTokensMonthly: '0',
       freeTokensYearly: '0',
@@ -230,7 +233,7 @@ export default function PlanForm(): JSX.Element {
     else if (anyDown) impact.priceDirection = 'down';
 
     for (const f of LIMIT_FIELDS) {
-      if (isLimitReduced(editing.limits[f.key], form.limits[f.key])) {
+      if (isFieldReduced(f, editing.limits[f.key], form.limits[f.key])) {
         impact.limitsDecreased = true;
         impact.decreasedLimits.push(f.label);
       }
@@ -422,6 +425,19 @@ export default function PlanForm(): JSX.Element {
                     </Label>
                     {form.requiresContact ? (
                       <Input value="مخصّص" disabled readOnly />
+                    ) : f.kind === 'toggle' ? (
+                      <div className="flex h-10 items-center">
+                        <Switch checked={form.limits[f.key] >= 1} onCheckedChange={(v) => setLimit(f.key, v ? 1 : 0)} />
+                      </div>
+                    ) : f.kind === 'interval' ? (
+                      <Select value={String(form.limits[f.key])} onValueChange={(v) => setLimit(f.key, Number(v))}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {SYNC_INTERVALS.map(([m, label]) => (
+                            <SelectItem key={m} value={String(m)}>{label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     ) : (
                       <Input
                         type="number"
@@ -432,7 +448,7 @@ export default function PlanForm(): JSX.Element {
                     )}
                     <p className="text-[11px] text-muted-foreground">
                       {f.hint ? `${f.hint}${form.requiresContact ? '' : ' · '}` : ''}
-                      {!form.requiresContact && limitText(form.limits[f.key])}
+                      {!form.requiresContact && fieldText(f, form.limits[f.key])}
                     </p>
                   </div>
                 ))}

@@ -83,15 +83,23 @@ const BUSINESS_LIMITS: PlanLimits = {
   whatsappCampaigns: 20000,
   emailCampaigns: 20000,
   otpMessages: 10000,
+  dataSources: 10,
+  dataSourceRecords: 500000,
+  dataSourceSearches: 100000,
+  dataSourceMinSyncMinutes: 15,
+  dataSourcePrivateApi: 1,
+  dataSourceAssistantSearch: 1,
 };
 
 /**
  * يضرب كل حدّ كمّي في `factor`. اللامحدود يبقى لامحدوداً — لا معنى لمضاعفته،
  * ولو ضُرب لصار رقماً سالباً يُقرأ «مخصّص» بالغلط.
  */
+/** switches and intervals are not quantities: they are never multiplied */
+const UNSCALED_LIMITS = ['dataSourcePrivateApi', 'dataSourceAssistantSearch', 'dataSourceMinSyncMinutes'];
 const scaleLimits = (base: PlanLimits, factor: number): PlanLimits =>
   Object.fromEntries(
-    Object.entries(base).map(([k, v]) => [k, v === UNLIMITED || v === CUSTOM_LIMIT ? v : v * factor]),
+    Object.entries(base).map(([k, v]) => [k, v === UNLIMITED || v === CUSTOM_LIMIT || UNSCALED_LIMITS.includes(k) ? v : v * factor]),
   ) as unknown as PlanLimits;
 
 export const plans: Plan[] = [
@@ -112,6 +120,12 @@ export const plans: Plan[] = [
       whatsappCampaigns: 100,
       emailCampaigns: 100,
       otpMessages: 0,
+      dataSources: 1,
+      dataSourceRecords: 1000,
+      dataSourceSearches: 300,
+      dataSourceMinSyncMinutes: 1440,
+      dataSourcePrivateApi: 0,
+      dataSourceAssistantSearch: 0,
     },
     features: {
       mobile_app: true,
@@ -181,6 +195,12 @@ export const plans: Plan[] = [
       whatsappCampaigns: 2000,
       emailCampaigns: 2000,
       otpMessages: 0,
+      dataSources: 1,
+      dataSourceRecords: 5000,
+      dataSourceSearches: 2000,
+      dataSourceMinSyncMinutes: 60,
+      dataSourcePrivateApi: 0,
+      dataSourceAssistantSearch: 1,
     },
     features: {
       mobile_app: true,
@@ -257,6 +277,12 @@ export const plans: Plan[] = [
       whatsappCampaigns: 6000,
       emailCampaigns: 6000,
       otpMessages: 2000,
+      dataSources: 3,
+      dataSourceRecords: 50000,
+      dataSourceSearches: 20000,
+      dataSourceMinSyncMinutes: 15,
+      dataSourcePrivateApi: 1,
+      dataSourceAssistantSearch: 1,
     },
     features: {
       mobile_app: true,
@@ -406,6 +432,12 @@ export const plans: Plan[] = [
       whatsappCampaigns: -2,
       emailCampaigns: -2,
       otpMessages: -2,
+      dataSources: -2,
+      dataSourceRecords: -2,
+      dataSourceSearches: -2,
+      dataSourceMinSyncMinutes: -2,
+      dataSourcePrivateApi: -2,
+      dataSourceAssistantSearch: -2,
     },
     features: {
       mobile_app: true,
@@ -493,7 +525,7 @@ export const plans: Plan[] = [
     nameAr: 'انتهاء الاشتراك',
     tagline: 'تُسند للعميل بعد انتهاء اشتراكه — بلا رسوم',
     features: Object.fromEntries(ALL_FEATURE_KEYS.map((k) => [k, true])),
-    limits: { conversations: -2, messages: -1, accounts: -2, agents: -2, contacts: -1, departments: -1, whatsappCampaigns: -2, emailCampaigns: -2, otpMessages: -2 },
+    limits: { conversations: -2, messages: -1, accounts: -2, agents: -2, contacts: -1, departments: -1, whatsappCampaigns: -2, emailCampaigns: -2, otpMessages: -2, dataSources: -2, dataSourceRecords: -2, dataSourceSearches: -2, dataSourceMinSyncMinutes: -2, dataSourcePrivateApi: -2, dataSourceAssistantSearch: -2 },
     // priced per deal from the plans page, like المؤسسات
     pricesPerCountry: {},
     adminOnly: true,
@@ -1206,7 +1238,10 @@ export type ActivityAction =
   /** the vendor edited their own profile from the vendor portal */
   | 'vendor_profile_changed'
   | 'referral_settings_updated'
-  | 'referral_program_toggled';
+  | 'referral_program_toggled'
+  | 'datasource_killed'
+  | 'datasource_platform_updated'
+  | 'datasource_security_updated';
 
 export interface ActivityEntry {
   id: string;

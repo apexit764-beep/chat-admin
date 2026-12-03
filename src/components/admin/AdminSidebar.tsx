@@ -24,6 +24,9 @@ import {
   SlidersHorizontal,
   ChevronDown,
   Gift,
+  Database,
+  Link2,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -82,6 +85,17 @@ const navGroups: NavGroup[] = [
         ],
       },
       { to: '/referrals', label: 'برنامج المروّجين', icon: Gift },
+      {
+        to: '/data-sources',
+        label: 'مصادر البيانات',
+        icon: Database,
+        children: [
+          { to: '/data-sources', label: 'ربطات العملاء', icon: Link2 },
+          { to: '/data-sources/platforms', label: 'المنصات', icon: Plug },
+          { to: '/data-sources/security', label: 'الأمان والتدقيق', icon: ShieldCheck },
+          { to: '/data-sources/reports', label: 'التقارير', icon: BarChart3 },
+        ],
+      },
     ],
   },
   {
@@ -201,7 +215,10 @@ function SidebarInner({ collapsed, onToggleCollapse, onNavigate, mobile, onClose
                 const isActiveTo = (to: string): boolean =>
                   to === '/vendors'
                     ? location.pathname === '/vendors' || (location.pathname.startsWith('/vendors/') && !vendorSub.includes(location.pathname))
-                    : location.pathname === to ||
+                    : to === '/data-sources'
+                      ? // the connections list is the module's home: the other tabs have their own entries
+                        location.pathname === '/data-sources'
+                      : location.pathname === to ||
                       location.pathname.startsWith(to + '/') ||
                       // the private-assistant pages live under «إعدادات المساعد الذكي»
                       (to === '/widget' && location.pathname.startsWith('/ai-balance'));
