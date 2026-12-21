@@ -207,6 +207,10 @@ export interface PlanLimits {
   dataSourcePrivateApi: number;
   /** 1 = the AI assistant may search the sources */
   dataSourceAssistantSearch: number;
+  /** phone numbers the client may rent through «الأرقام والاتصالات»; 0 = the plan does not include them */
+  phoneNumbers: number;
+  /** 1 = call recording is available in the plan */
+  numbersRecording: number;
 }
 
 export const UNLIMITED = -1;

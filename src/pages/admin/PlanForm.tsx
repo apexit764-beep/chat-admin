@@ -119,6 +119,7 @@ export default function PlanForm(): JSX.Element {
         otpMessages: 2000,
         dataSources: 3, dataSourceRecords: 50000, dataSourceSearches: 20000,
         dataSourceMinSyncMinutes: 15, dataSourcePrivateApi: 1, dataSourceAssistantSearch: 1,
+        phoneNumbers: 5, numbersRecording: 1,
       },
       freeTokensMonthly: '0',
       freeTokensYearly: '0',

@@ -273,6 +273,16 @@ const permissionGroups: PermissionGroup[] = [
     ],
   },
   {
+    id: 'numbers_admin',
+    label: 'الأرقام والاتصالات (الإدارة)',
+    permissions: [
+      { id: 'numbers.admin.view', label: 'عرض كل صفحات الأرقام والاتصالات' },
+      { id: 'numbers.admin.pricing', label: 'إدارة الأسعار ونسب المكسب والدول' },
+      { id: 'numbers.admin.control', label: 'مراجعة المستندات والتعليق والإلغاء والرصيد المجاني' },
+      { id: 'numbers.admin.twilio', label: 'إعدادات حساب Twilio ومزامنة الأسعار' },
+    ],
+  },
+  {
     id: 'settings',
     label: 'الإعدادات',
     permissions: [
@@ -320,6 +330,7 @@ const initialRoles: RoleConfig[] = [
       'industries.view', 'industries.create', 'industries.edit', 'industries.delete',
       'integrations.view', 'integrations.manage',
       'integrations.admin.view', 'integrations.admin.control',
+      'numbers.admin.view', 'numbers.admin.control',
       'widget.view', 'widget.edit',
       'notifications.view', 'notifications.manage',
       'activity.view', 'activity.export',

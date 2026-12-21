@@ -27,6 +27,10 @@ import {
   Database,
   Link2,
   ShieldCheck,
+  PhoneCall,
+  ClipboardCheck,
+  Wallet,
+  Hash,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -94,6 +98,20 @@ const navGroups: NavGroup[] = [
           { to: '/data-sources/platforms', label: 'المنصات', icon: Plug },
           { to: '/data-sources/security', label: 'الأمان والتدقيق', icon: ShieldCheck },
           { to: '/data-sources/reports', label: 'التقارير', icon: BarChart3 },
+        ],
+      },
+      {
+        to: '/numbers',
+        label: 'الأرقام والاتصالات',
+        icon: PhoneCall,
+        children: [
+          { to: '/numbers', label: 'الأسعار والمكسب', icon: Banknote },
+          { to: '/numbers/clients', label: 'أرقام العملاء', icon: Hash },
+          { to: '/numbers/review', label: 'مراجعة المستندات', icon: ClipboardCheck },
+          { to: '/numbers/usage', label: 'المكالمات والرسائل', icon: PhoneCall },
+          { to: '/numbers/balances', label: 'الأرصدة', icon: Wallet },
+          { to: '/numbers/reports', label: 'التقارير', icon: BarChart3 },
+          { to: '/numbers/twilio', label: 'إعدادات Twilio', icon: Settings },
         ],
       },
     ],
@@ -215,9 +233,9 @@ function SidebarInner({ collapsed, onToggleCollapse, onNavigate, mobile, onClose
                 const isActiveTo = (to: string): boolean =>
                   to === '/vendors'
                     ? location.pathname === '/vendors' || (location.pathname.startsWith('/vendors/') && !vendorSub.includes(location.pathname))
-                    : to === '/data-sources'
-                      ? // the connections list is the module's home: the other tabs have their own entries
-                        location.pathname === '/data-sources'
+                    : to === '/data-sources' || to === '/numbers'
+                      ? // a module's first page is its home: the other pages have their own entries
+                        location.pathname === to
                       : location.pathname === to ||
                       location.pathname.startsWith(to + '/') ||
                       // the private-assistant pages live under «إعدادات المساعد الذكي»

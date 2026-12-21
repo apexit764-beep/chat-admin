@@ -1,4 +1,5 @@
 import { ReactNode, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cn } from '@/utils/cn';
@@ -29,7 +30,8 @@ export function Drawer({
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  return (
+  // rendered on <body>: inside an animated page container `fixed` would be positioned against that container
+  return createPortal(
     <AnimatePresence>
       {open && (
         <>
@@ -42,7 +44,7 @@ export function Drawer({
           />
           <motion.aside
             className={cn(
-              'fixed top-0 bottom-0 z-50 bg-surface-light dark:bg-surface-dark border-border-light dark:border-border-dark flex flex-col max-w-full',
+              'fixed top-0 bottom-0 z-50 bg-background text-foreground border-border shadow-2xl flex flex-col max-w-full',
               width,
               side === 'start'
                 ? 'start-0 border-e'
@@ -53,11 +55,11 @@ export function Drawer({
             exit={{ x: side === 'start' ? '100%' : '-100%' }}
             transition={{ type: 'tween', duration: 0.25 }}
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border-light dark:border-border-dark flex-shrink-0">
-              <h3 className="text-h3 font-semibold">{title}</h3>
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+              <h3 className="text-lg font-semibold">{title}</h3>
               <button
                 onClick={onClose}
-                className="text-muted-light dark:text-muted-dark hover:text-current p-1 rounded-btn hover:bg-bg-light dark:hover:bg-bg-dark"
+                className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted"
                 aria-label="إغلاق"
               >
                 <X className="h-5 w-5" />
@@ -67,6 +69,7 @@ export function Drawer({
           </motion.aside>
         </>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

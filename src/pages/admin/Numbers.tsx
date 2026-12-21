@@ -1,0 +1,73 @@
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { BarChart3, Banknote, ClipboardCheck, Hash, PhoneCall, Settings, Wallet } from 'lucide-react';
+import { PERMS, useCan, useNumbersAdminStore } from '@/store/useNumbersAdminStore';
+import { cn } from '@/lib/utils';
+import { BalancesTab } from '@/components/admin/numbers/BalancesTab';
+import { NumbersTab } from '@/components/admin/numbers/NumbersTab';
+import { PricingTab } from '@/components/admin/numbers/PricingTab';
+import { ReportsTab } from '@/components/admin/numbers/ReportsTab';
+import { ReviewTab } from '@/components/admin/numbers/ReviewTab';
+import { TwilioTab } from '@/components/admin/numbers/TwilioTab';
+import { UsageTab } from '@/components/admin/numbers/UsageTab';
+
+const TABS = [
+  { key: 'pricing', path: '/numbers', label: 'الأسعار والمكسب', icon: Banknote },
+  { key: 'clients', path: '/numbers/clients', label: 'أرقام العملاء', icon: Hash },
+  { key: 'review', path: '/numbers/review', label: 'مراجعة المستندات', icon: ClipboardCheck },
+  { key: 'usage', path: '/numbers/usage', label: 'المكالمات والرسائل', icon: PhoneCall },
+  { key: 'balances', path: '/numbers/balances', label: 'الأرصدة', icon: Wallet },
+  { key: 'reports', path: '/numbers/reports', label: 'التقارير', icon: BarChart3 },
+  { key: 'twilio', path: '/numbers/twilio', label: 'إعدادات Twilio', icon: Settings },
+] as const;
+
+const DESC: Record<string, string> = {
+  pricing: 'تكلفة Twilio ونسبة المكسب لكل دولة ونوع رقم، وللمكالمات والرسائل وتسجيل المكالمات',
+  clients: 'كل الأرقام التي اشتراها العملاء، مع التعليق والإلغاء',
+  review: 'اعتماد أو رفض مستندات الأرقام التي تتطلبها الدول',
+  usage: 'المكالمات والرسائل بتكلفة Twilio وسعر العميل وربحك من كل عملية',
+  balances: 'رصيد الاتصالات لكل عميل وإعدادات الشحن والرصيد المجاني',
+  reports: 'الإيراد والتكلفة والربح حسب الشهر والدولة والعميل',
+  twilio: 'حساب Twilio وروابط الـ Webhook وسجل التدقيق. الإدارة فقط، بدون اتصال أو إرسال',
+};
+
+/** «الأرقام والاتصالات»: the admin side of the client numbers feature (management only, no calling) */
+export default function Numbers(): JSX.Element {
+  const { tab } = useParams();
+  const navigate = useNavigate();
+  const can = useCan();
+  const queue = useNumbersAdminStore((s) => s.numbers.filter((n) => n.status === 'in_review').length);
+
+  const current = tab ?? 'pricing';
+  if (!TABS.some((t) => t.key === current)) return <Navigate to="/numbers" replace />;
+  if (!can(PERMS.view)) return <div className="p-6 text-center text-sm text-muted-foreground">لا تملك صلاحية عرض الأرقام والاتصالات (numbers.admin.view).</div>;
+
+  return (
+    <div className="space-y-4 p-4 lg:p-6 page-fade">
+      <div>
+        <h2 className="flex items-center gap-2 text-2xl font-bold"><PhoneCall className="h-6 w-6 text-primary" />الأرقام والاتصالات</h2>
+        <p className="text-sm text-muted-foreground">{DESC[current]}</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => navigate(t.path)}
+            className={cn('inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold', current === t.key ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted')}
+          >
+            <t.icon className="h-4 w-4" />
+            {t.label}
+            {t.key === 'review' && queue > 0 && <span className={cn('rounded-full px-1.5 text-[11px]', current === t.key ? 'bg-white/25' : 'bg-warning/20 text-warning')}>{queue}</span>}
+          </button>
+        ))}
+      </div>
+      {current === 'pricing' && <PricingTab />}
+      {current === 'clients' && <NumbersTab />}
+      {current === 'review' && <ReviewTab />}
+      {current === 'usage' && <UsageTab />}
+      {current === 'balances' && <BalancesTab />}
+      {current === 'reports' && <ReportsTab />}
+      {current === 'twilio' && <TwilioTab />}
+    </div>
+  );
+}

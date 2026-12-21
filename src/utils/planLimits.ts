@@ -22,6 +22,8 @@ export const LIMIT_FIELDS: Array<{ key: keyof PlanLimits; label: string; hint?: 
   { key: 'dataSourceMinSyncMinutes', label: 'أقل فترة بين المزامنات', hint: 'كل 15 دقيقة أو ساعة أو يوميًا', kind: 'interval' },
   { key: 'dataSourcePrivateApi', label: 'API خاص', hint: 'متاح في الباقة أم لا', allowZero: true, kind: 'toggle' },
   { key: 'dataSourceAssistantSearch', label: 'بحث المساعد الذكي في المصادر', hint: 'متاح في الباقة أم لا', allowZero: true, kind: 'toggle' },
+  { key: 'phoneNumbers', label: 'الأرقام والاتصالات (عدد الأرقام)', hint: 'أرقام Twilio المسموح للعميل، 0 = لا تشملها', allowZero: true },
+  { key: 'numbersRecording', label: 'تسجيل المكالمات', hint: 'متاح في الباقة أم لا', allowZero: true, kind: 'toggle' },
 ];
 
 export const SYNC_INTERVALS: Array<[number, string]> = [

@@ -36,6 +36,7 @@ import {
   Gift,
   Code2,
   Database,
+  PhoneCall,
 } from 'lucide-react';
 import { useAdminStore, TRIAL_DAYS } from '@/store/useAdminStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -46,6 +47,7 @@ import { useConfirm } from '@components/ui';
 import { ReferralTab } from '@/components/admin/referrals/ReferralTab';
 import { ClientDevelopersTab } from '@/components/admin/ClientDevelopersTab';
 import { ClientDataSourcesTab } from '@/components/admin/datasources/ClientDataSourcesTab';
+import { ClientNumbersTab } from '@/components/admin/numbers/ClientNumbersTab';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -408,7 +410,7 @@ export default function ClientDetail(): JSX.Element {
       </div>
 
       {/* Main content with sidebar */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
         {/* Tabs area */}
         <Tabs defaultValue="overview" dir="rtl">
           <TabsList className="w-full justify-start overflow-x-auto flex-nowrap bg-card border rounded-xl h-auto p-1 gap-1">
@@ -424,6 +426,7 @@ export default function ClientDetail(): JSX.Element {
               { value: 'referrals', label: 'الترويج', icon: Gift },
               { value: 'developers', label: 'المطورين', icon: Code2 },
               { value: 'datasources', label: 'مصادر البيانات', icon: Database },
+              { value: 'numbers', label: 'الأرقام والاتصالات', icon: PhoneCall },
             ].map((tab) => (
               <TabsTrigger
                 key={tab.value}
@@ -923,6 +926,11 @@ export default function ClientDetail(): JSX.Element {
           {/* Referrals Tab */}
           <TabsContent value="referrals" className="mt-5">
             <ReferralTab clientId={client.id} />
+          </TabsContent>
+
+          {/* Numbers Tab: numbers, balance, spend and profit */}
+          <TabsContent value="numbers" className="mt-5">
+            <ClientNumbersTab clientId={client.id} plan={plan} />
           </TabsContent>
 
           {/* Data sources Tab: connections, usage vs plan, quick actions */}

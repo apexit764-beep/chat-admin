@@ -89,6 +89,8 @@ const BUSINESS_LIMITS: PlanLimits = {
   dataSourceMinSyncMinutes: 15,
   dataSourcePrivateApi: 1,
   dataSourceAssistantSearch: 1,
+  phoneNumbers: 20,
+  numbersRecording: 1,
 };
 
 /**
@@ -96,7 +98,7 @@ const BUSINESS_LIMITS: PlanLimits = {
  * ولو ضُرب لصار رقماً سالباً يُقرأ «مخصّص» بالغلط.
  */
 /** switches and intervals are not quantities: they are never multiplied */
-const UNSCALED_LIMITS = ['dataSourcePrivateApi', 'dataSourceAssistantSearch', 'dataSourceMinSyncMinutes'];
+const UNSCALED_LIMITS = ['dataSourcePrivateApi', 'dataSourceAssistantSearch', 'dataSourceMinSyncMinutes', 'numbersRecording'];
 const scaleLimits = (base: PlanLimits, factor: number): PlanLimits =>
   Object.fromEntries(
     Object.entries(base).map(([k, v]) => [k, v === UNLIMITED || v === CUSTOM_LIMIT || UNSCALED_LIMITS.includes(k) ? v : v * factor]),
@@ -126,6 +128,8 @@ export const plans: Plan[] = [
       dataSourceMinSyncMinutes: 1440,
       dataSourcePrivateApi: 0,
       dataSourceAssistantSearch: 0,
+      phoneNumbers: 0,
+      numbersRecording: 0,
     },
     features: {
       mobile_app: true,
@@ -201,6 +205,8 @@ export const plans: Plan[] = [
       dataSourceMinSyncMinutes: 60,
       dataSourcePrivateApi: 0,
       dataSourceAssistantSearch: 1,
+      phoneNumbers: 1,
+      numbersRecording: 0,
     },
     features: {
       mobile_app: true,
@@ -283,6 +289,8 @@ export const plans: Plan[] = [
       dataSourceMinSyncMinutes: 15,
       dataSourcePrivateApi: 1,
       dataSourceAssistantSearch: 1,
+      phoneNumbers: 5,
+      numbersRecording: 1,
     },
     features: {
       mobile_app: true,
@@ -438,6 +446,8 @@ export const plans: Plan[] = [
       dataSourceMinSyncMinutes: -2,
       dataSourcePrivateApi: -2,
       dataSourceAssistantSearch: -2,
+      phoneNumbers: -2,
+      numbersRecording: -2,
     },
     features: {
       mobile_app: true,
@@ -525,7 +535,7 @@ export const plans: Plan[] = [
     nameAr: 'انتهاء الاشتراك',
     tagline: 'تُسند للعميل بعد انتهاء اشتراكه — بلا رسوم',
     features: Object.fromEntries(ALL_FEATURE_KEYS.map((k) => [k, true])),
-    limits: { conversations: -2, messages: -1, accounts: -2, agents: -2, contacts: -1, departments: -1, whatsappCampaigns: -2, emailCampaigns: -2, otpMessages: -2, dataSources: -2, dataSourceRecords: -2, dataSourceSearches: -2, dataSourceMinSyncMinutes: -2, dataSourcePrivateApi: -2, dataSourceAssistantSearch: -2 },
+    limits: { conversations: -2, messages: -1, accounts: -2, agents: -2, contacts: -1, departments: -1, whatsappCampaigns: -2, emailCampaigns: -2, otpMessages: -2, dataSources: -2, dataSourceRecords: -2, dataSourceSearches: -2, dataSourceMinSyncMinutes: -2, dataSourcePrivateApi: -2, dataSourceAssistantSearch: -2, phoneNumbers: -2, numbersRecording: -2 },
     // priced per deal from the plans page, like المؤسسات
     pricesPerCountry: {},
     adminOnly: true,
@@ -1241,7 +1251,10 @@ export type ActivityAction =
   | 'referral_program_toggled'
   | 'datasource_killed'
   | 'datasource_platform_updated'
-  | 'datasource_security_updated';
+  | 'datasource_security_updated'
+  | 'numbers_pricing_updated'
+  | 'numbers_control'
+  | 'numbers_twilio_updated';
 
 export interface ActivityEntry {
   id: string;
