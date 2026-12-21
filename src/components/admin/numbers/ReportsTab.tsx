@@ -34,7 +34,7 @@ export function ReportsTab(): JSX.Element {
     const byCountry = new Map<string, number>();
     charges.forEach((c) => byCountry.set(c.country, (byCountry.get(c.country) ?? 0) + (c.clientUsd - c.twilioUsd)));
     const countryRows = [...byCountry.entries()]
-      .map(([code, v]) => ({ name: pricing.countries.find((x) => x.code === code)?.nameAr ?? pricing.destinations.find((x) => x.code === code)?.nameAr ?? code, value: +v.toFixed(2) }))
+      .map(([code, v]) => ({ name: pricing.countries.find((x) => x.code === code)?.nameAr ?? code, value: +v.toFixed(2) }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 8);
     const byClient = new Map<string, { revenue: number; profit: number }>();

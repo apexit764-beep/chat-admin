@@ -279,7 +279,7 @@ const permissionGroups: PermissionGroup[] = [
       { id: 'numbers.admin.view', label: 'عرض كل صفحات الأرقام والاتصالات' },
       { id: 'numbers.admin.pricing', label: 'إدارة الأسعار ونسب المكسب والدول' },
       { id: 'numbers.admin.control', label: 'التعليق والإلغاء والرصيد المجاني وتحديث حالة المستندات' },
-      { id: 'numbers.admin.twilio', label: 'إعدادات حساب Twilio ومزامنة الأسعار' },
+      { id: 'numbers.admin.twilio', label: 'إعدادات حساب Twilio وتحديث الأسعار' },
     ],
   },
   {

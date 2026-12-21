@@ -50,44 +50,43 @@ export function useCan(): (perm: (typeof PERMS)[keyof typeof PERMS]) => boolean 
 
 export interface Offer {
   type: NumberType;
-  enabled: boolean;
-  /** what Twilio charges Qhub per month */
+  /** what Twilio charges Qhub per month: read-only, it follows Twilio */
   twilioMonthlyUsd: number;
   caps: Cap[];
 }
 
+export type MarginKey = 'rent' | 'call' | 'sms' | 'recording';
+
+/**
+ * One row per country. Every Twilio price here is read-only (it comes from Twilio and moves with it);
+ * the admin only sets the profit margin: a default for each item, and optionally a margin for one country.
+ * The last row (code '*') is every other country, for numbers and for destinations.
+ */
 export interface CountryPricing {
   code: string;
   nameAr: string;
   flag: string;
   dial: string;
-  /** false = «غير متاح» for clients in this country */
-  enabled: boolean;
   docs: DocKey[];
-  /** rent margin for every number of this country; null = the default margin */
-  rentMarginPct: number | null;
+  /** the number types Twilio sells in this country; none = «غير متاح» for clients */
+  offers: Offer[];
   /** Twilio's cost of a minute on an INBOUND call to a number of this country */
   inboundTwilioPerMinUsd: number;
-  offers: Offer[];
-}
-
-/** outbound rates are by the DESTINATION of the call or message */
-export interface DestinationPricing {
-  code: string;
-  nameAr: string;
-  flag: string;
-  twilioCallPerMinUsd: number;
-  twilioSmsUsd: number;
-  callMarginPct: number | null;
-  smsMarginPct: number | null;
+  /** Twilio's cost of a minute on an OUTBOUND call TO this country (outbound is priced by destination) */
+  outboundTwilioPerMinUsd: number;
+  /** Twilio's cost of an SMS sent TO this country */
+  smsTwilioUsd: number;
+  /** Twilio's cost of a recorded minute */
+  recordingTwilioPerMinUsd: number;
+  /** a margin for this country only; null = the default margin of that item */
+  margins: Record<MarginKey, number | null>;
 }
 
 export interface PricingConfig {
-  margins: { rent: number; call: number; sms: number; recording: number };
-  recording: { twilioPerMinUsd: number; retentionDays: number };
+  /** the default profit margin of each item, for every country without its own */
+  margins: Record<MarginKey, number>;
+  recording: { retentionDays: number };
   countries: CountryPricing[];
-  /** the last row (code '*') is every other destination */
-  destinations: DestinationPricing[];
 }
 
 /** cost × (1 + margin%), rounded up to the given decimals so a price never falls below the cost plus margin */
@@ -98,8 +97,16 @@ export function withMargin(cost: number, pct: number, decimals = 4): number {
 
 export const profitPct = (cost: number, price: number): number => (cost > 0 ? ((price - cost) / cost) * 100 : 0);
 
-/** Twilio prices a number type per country (one price for all its numbers), so the margin is set per country, falling back to the default */
-export const rentMargin = (cfg: PricingConfig, c: CountryPricing): number => c.rentMarginPct ?? cfg.margins.rent;
+/** the margin of one item in one country: the country's own, else the default */
+export const marginOf = (cfg: PricingConfig, c: CountryPricing, k: MarginKey): number => c.margins[k] ?? cfg.margins[k];
+export const rentMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'rent');
+export const callMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'call');
+export const smsMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'sms');
+export const recordingMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'recording');
+/** what a recorded minute costs the client in this country */
+export const recordingClient = (cfg: PricingConfig, c: CountryPricing): number => withMargin(c.recordingTwilioPerMinUsd, recordingMargin(cfg, c));
+/** the country row for a code, falling back to «باقي الدول» (the last row) */
+export const countryOf = (cfg: PricingConfig, code: string): CountryPricing => cfg.countries.find((x) => x.code === code) ?? cfg.countries[cfg.countries.length - 1];
 
 /** what the NEXT rent payment of a number costs: today's Twilio cost and today's margin (the margin in force at the payment) */
 export function currentRent(cfg: PricingConfig, n: { country: string; type: NumberType; twilioMonthlyUsd: number }): { cost: number; pct: number; price: number } {
@@ -109,42 +116,37 @@ export function currentRent(cfg: PricingConfig, n: { country: string; type: Numb
   const pct = c ? rentMargin(cfg, c) : cfg.margins.rent;
   return { cost, pct, price: withMargin(cost, pct, 2) };
 }
-export const inboundMargin = (cfg: PricingConfig): number => cfg.margins.call;
-export const callMargin = (cfg: PricingConfig, d: DestinationPricing): number => d.callMarginPct ?? cfg.margins.call;
-export const smsMargin = (cfg: PricingConfig, d: DestinationPricing): number => d.smsMarginPct ?? cfg.margins.sms;
-export const recordingClientPerMin = (cfg: PricingConfig): number => withMargin(cfg.recording.twilioPerMinUsd, cfg.margins.recording);
 
 const FLAG: Record<string, string> = { US: '🇺🇸', CA: '🇨🇦', GB: '🇬🇧', DE: '🇩🇪', AE: '🇦🇪', EG: '🇪🇬', SA: '🇸🇦', OM: '🇴🇲' };
-const off = (type: NumberType, twilioMonthlyUsd: number, caps: Cap[], enabled = true): Offer => ({ type, enabled, twilioMonthlyUsd, caps });
-const country = (code: string, nameAr: string, dial: string, docs: DocKey[], inbound: number, offers: Offer[], enabled = true, rentMarginPct: number | null = null): CountryPricing => ({
-  code, nameAr, flag: FLAG[code] ?? '', dial, enabled, docs, rentMarginPct, inboundTwilioPerMinUsd: inbound, offers,
+const off = (type: NumberType, twilioMonthlyUsd: number, caps: Cap[]): Offer => ({ type, twilioMonthlyUsd, caps });
+const country = (
+  code: string,
+  nameAr: string,
+  dial: string,
+  docs: DocKey[],
+  rates: { inbound: number; outbound: number; sms: number },
+  offers: Offer[],
+  rentMarginPct: number | null = null,
+): CountryPricing => ({
+  code, nameAr, flag: FLAG[code] ?? '', dial, docs, offers,
+  inboundTwilioPerMinUsd: rates.inbound, outboundTwilioPerMinUsd: rates.outbound, smsTwilioUsd: rates.sms, recordingTwilioPerMinUsd: 0.0025,
+  margins: { rent: rentMarginPct, call: null, sms: null, recording: null },
 });
-const dest = (code: string, nameAr: string, call: number, sms: number): DestinationPricing => ({ code, nameAr, flag: FLAG[code] ?? '', twilioCallPerMinUsd: call, twilioSmsUsd: sms, callMarginPct: null, smsMarginPct: null });
 
 /** placeholders: Twilio costs are chosen so the client prices land near the ones the client demo shows today */
 const SEED_PRICING: PricingConfig = {
   margins: { rent: 30, call: 40, sms: 40, recording: 100 },
-  recording: { twilioPerMinUsd: 0.0025, retentionDays: 90 },
+  recording: { retentionDays: 90 },
   countries: [
-    country('US', 'الولايات المتحدة', '+1', [], 0.0085, [off('local', 1.15, ['voice', 'sms', 'whatsapp']), off('tollfree', 2.15, ['voice', 'sms'])]),
-    country('CA', 'كندا', '+1', [], 0.0085, [off('local', 1.15, ['voice', 'sms', 'whatsapp']), off('tollfree', 2.15, ['voice', 'sms'])]),
-    country('GB', 'المملكة المتحدة', '+44', ['address'], 0.01, [off('local', 1.15, ['voice', 'whatsapp']), off('mobile', 1.92, ['voice', 'sms', 'whatsapp'])]),
-    country('DE', 'ألمانيا', '+49', ['address', 'id'], 0.01, [off('local', 1.54, ['voice']), off('mobile', 3.08, ['voice', 'sms', 'whatsapp'])]),
-    country('AE', 'الإمارات', '+971', ['cr', 'address', 'id'], 0.035, [off('mobile', 10.7, ['voice', 'sms', 'whatsapp']), off('tollfree', 17.9, ['voice'])], true, 40),
-    country('EG', 'مصر', '+20', ['cr', 'id'], 0.0286, [off('local', 6.15, ['voice']), off('mobile', 4.62, ['voice', 'sms', 'whatsapp'])]),
-    country('SA', 'السعودية', '+966', ['cr', 'address', 'id'], 0, [], false),
-    country('OM', 'عُمان', '+968', ['cr', 'address', 'id'], 0, [], false),
-    country('*', 'باقي الدول (افتراضي)', '', ['address', 'id'], 0.0143, [off('local', 2.31, ['voice', 'sms']), off('mobile', 3.08, ['voice', 'sms', 'whatsapp'])]),
-  ],
-  destinations: [
-    dest('US', 'الولايات المتحدة', 0.0143, 0.0086),
-    dest('GB', 'المملكة المتحدة', 0.0214, 0.0357),
-    dest('DE', 'ألمانيا', 0.0286, 0.0643),
-    dest('AE', 'الإمارات', 0.1143, 0.05),
-    dest('SA', 'السعودية', 0.1, 0.0429),
-    dest('EG', 'مصر', 0.0857, 0.0714),
-    dest('OM', 'عُمان', 0.1286, 0.0429),
-    dest('*', 'باقي الدول', 0.1786, 0.0857),
+    country('US', 'الولايات المتحدة', '+1', [], { inbound: 0.0085, outbound: 0.0143, sms: 0.0086 }, [off('local', 1.15, ['voice', 'sms', 'whatsapp']), off('tollfree', 2.15, ['voice', 'sms'])]),
+    country('CA', 'كندا', '+1', [], { inbound: 0.0085, outbound: 0.0143, sms: 0.0086 }, [off('local', 1.15, ['voice', 'sms', 'whatsapp']), off('tollfree', 2.15, ['voice', 'sms'])]),
+    country('GB', 'المملكة المتحدة', '+44', ['address'], { inbound: 0.01, outbound: 0.0214, sms: 0.0357 }, [off('local', 1.15, ['voice', 'whatsapp']), off('mobile', 1.92, ['voice', 'sms', 'whatsapp'])]),
+    country('DE', 'ألمانيا', '+49', ['address', 'id'], { inbound: 0.01, outbound: 0.0286, sms: 0.0643 }, [off('local', 1.54, ['voice']), off('mobile', 3.08, ['voice', 'sms', 'whatsapp'])]),
+    country('AE', 'الإمارات', '+971', ['cr', 'address', 'id'], { inbound: 0.035, outbound: 0.1143, sms: 0.05 }, [off('mobile', 10.7, ['voice', 'sms', 'whatsapp']), off('tollfree', 17.9, ['voice'])], 40),
+    country('EG', 'مصر', '+20', ['cr', 'id'], { inbound: 0.0286, outbound: 0.0857, sms: 0.0714 }, [off('local', 6.15, ['voice']), off('mobile', 4.62, ['voice', 'sms', 'whatsapp'])]),
+    country('SA', 'السعودية', '+966', ['cr', 'address', 'id'], { inbound: 0, outbound: 0.1, sms: 0.0429 }, []),
+    country('OM', 'عُمان', '+968', ['cr', 'address', 'id'], { inbound: 0, outbound: 0.1286, sms: 0.0429 }, []),
+    country('*', 'باقي الدول (افتراضي)', '', ['address', 'id'], { inbound: 0.0143, outbound: 0.1786, sms: 0.0857 }, [off('local', 2.31, ['voice', 'sms']), off('mobile', 3.08, ['voice', 'sms', 'whatsapp'])]),
   ],
 };
 
@@ -221,7 +223,7 @@ export interface TwilioConfig {
 export type AuditAction = 'pricing_updated' | 'prices_synced' | 'twilio_updated' | 'docs_synced' | 'suspended' | 'reactivated' | 'released' | 'gift_credit' | 'balance_settings';
 export const AUDIT_LABEL: Record<AuditAction, string> = {
   pricing_updated: 'تعديل الأسعار والمكسب',
-  prices_synced: 'مزامنة أسعار Twilio',
+  prices_synced: 'تحديث أسعار Twilio',
   twilio_updated: 'إعدادات Twilio',
   docs_synced: 'مزامنة حالة المستندات من Twilio',
   suspended: 'تعليق رقم',
@@ -298,7 +300,6 @@ const peerCountry = (p: string): string => (p.startsWith('+1') ? 'US' : p.starts
 
 function buildCharges(cfg: PricingConfig, numbers: ClientNumber[]): Charge[] {
   const out: Charge[] = [];
-  const rec = recordingClientPerMin(cfg);
   numbers
     .filter((n) => n.status === 'active' || n.status === 'suspended')
     .forEach((n) => {
@@ -317,23 +318,25 @@ function buildCharges(cfg: PricingConfig, numbers: ClientNumber[]): Charge[] {
         if (new Date(at).getTime() < new Date(n.boughtAt).getTime()) continue;
         const peer = PEERS[Math.floor(r() * PEERS.length)];
         const pc = peerCountry(peer);
-        const d = cfg.destinations.find((x) => x.code === pc) ?? cfg.destinations[cfg.destinations.length - 1];
+        const d = countryOf(cfg, pc);
         const x = r();
         if (x < 0.35 && n.caps.includes('sms')) {
-          out.push({ id: `${n.id}_s${i}`, at, clientId: n.clientId, numberId: n.id, kind: 'sms_out', country: pc, peer, twilioUsd: d.twilioSmsUsd, clientUsd: withMargin(d.twilioSmsUsd, smsMargin(cfg, d)) });
+          out.push({ id: `${n.id}_s${i}`, at, clientId: n.clientId, numberId: n.id, kind: 'sms_out', country: pc, peer, twilioUsd: d.smsTwilioUsd, clientUsd: withMargin(d.smsTwilioUsd, smsMargin(cfg, d)) });
         } else if (n.caps.includes('voice')) {
           const sec = 30 + Math.floor(r() * 570);
           const mins = Math.max(1, Math.ceil(sec / 60));
           const inbound = x < 0.7;
-          const tw = inbound ? c.inboundTwilioPerMinUsd : d.twilioCallPerMinUsd;
-          const mg = inbound ? inboundMargin(cfg) : callMargin(cfg, d);
+          const tw = inbound ? c.inboundTwilioPerMinUsd : d.outboundTwilioPerMinUsd;
+          const mg = inbound ? callMargin(cfg, c) : callMargin(cfg, d);
           const base = { twilioUsd: mins * tw, clientUsd: mins * withMargin(tw, mg) };
           const withRec = n.record;
+          const recTw = c.recordingTwilioPerMinUsd;
+          const recClient = recordingClient(cfg, c);
           out.push({
             id: `${n.id}_c${i}`, at, clientId: n.clientId, numberId: n.id, kind: inbound ? 'call_in' : 'call_out', country: inbound ? n.country : pc, peer, durationSec: sec,
-            twilioUsd: base.twilioUsd + (withRec ? mins * cfg.recording.twilioPerMinUsd : 0),
-            clientUsd: base.clientUsd + (withRec ? mins * rec : 0),
-            recording: withRec ? { twilioUsd: mins * cfg.recording.twilioPerMinUsd, clientUsd: mins * rec } : undefined,
+            twilioUsd: base.twilioUsd + (withRec ? mins * recTw : 0),
+            clientUsd: base.clientUsd + (withRec ? mins * recClient : 0),
+            recording: withRec ? { twilioUsd: mins * recTw, clientUsd: mins * recClient } : undefined,
           });
         }
       }
@@ -431,49 +434,42 @@ export const useNumbersAdminStore = create<State>((set, get) => {
 
     savePricing: (next) => {
       const badPct = (v: number | null): boolean => v !== null && (!Number.isFinite(v) || v < 0 || v > 1000);
-      const badCost = (v: number): boolean => !Number.isFinite(v) || v < 0;
+      const days = next.recording.retentionDays;
       const invalid =
         Object.values(next.margins).some(badPct) ||
-        badCost(next.recording.twilioPerMinUsd) ||
-        next.countries.some((c) => badPct(c.rentMarginPct) || badCost(c.inboundTwilioPerMinUsd) || c.offers.some((o) => badCost(o.twilioMonthlyUsd))) ||
-        next.destinations.some((d) => badPct(d.callMarginPct) || badPct(d.smsMarginPct) || badCost(d.twilioCallPerMinUsd) || badCost(d.twilioSmsUsd));
+        !Number.isInteger(days) || days < 1 || days > 365 ||
+        next.countries.some((c) => Object.values(c.margins).some(badPct));
       if (invalid) return '';
       const old = get().pricing;
+      // Twilio's prices are read-only: only the margins and the retention come from the form
+      const merged: PricingConfig = {
+        ...old,
+        margins: { ...next.margins },
+        recording: { retentionDays: days },
+        countries: old.countries.map((c) => ({ ...c, margins: { ...(next.countries.find((x) => x.code === c.code)?.margins ?? c.margins) } })),
+      };
+      const LABEL: Record<MarginKey, string> = { rent: 'الأرقام', call: 'الدقيقة', sms: 'الرسالة', recording: 'التسجيل' };
+      const keys = Object.keys(LABEL) as MarginKey[];
       const parts: string[] = [];
-      (Object.keys(next.margins) as (keyof PricingConfig['margins'])[]).forEach((k) => {
-        if (old.margins[k] !== next.margins[k]) parts.push(`المكسب الافتراضي (${{ rent: 'الإيجار', call: 'المكالمات', sms: 'الرسائل', recording: 'التسجيل' }[k]}): ${old.margins[k]}% → ${next.margins[k]}%`);
+      keys.forEach((k) => {
+        if (old.margins[k] !== merged.margins[k]) parts.push(`المكسب الافتراضي (${LABEL[k]}): ${old.margins[k]}% → ${merged.margins[k]}%`);
       });
-      if (old.recording.twilioPerMinUsd !== next.recording.twilioPerMinUsd) parts.push(`تكلفة التسجيل ${old.recording.twilioPerMinUsd} → ${next.recording.twilioPerMinUsd}`);
-      if (old.recording.retentionDays !== next.recording.retentionDays) parts.push(`مدة حفظ التسجيل ${old.recording.retentionDays} → ${next.recording.retentionDays} يومًا`);
-      next.countries.forEach((c) => {
+      if (old.recording.retentionDays !== merged.recording.retentionDays) parts.push(`مدة حفظ التسجيل ${old.recording.retentionDays} → ${merged.recording.retentionDays} يومًا`);
+      merged.countries.forEach((c) => {
         const o = old.countries.find((x) => x.code === c.code);
         if (!o) return;
-        if (o.enabled !== c.enabled) parts.push(`${c.nameAr}: ${c.enabled ? 'تفعيل' : 'إيقاف'} للعملاء`);
-        if (o.rentMarginPct !== c.rentMarginPct) parts.push(`${c.nameAr}: مكسب الإيجار ${o.rentMarginPct ?? 'الافتراضي'} → ${c.rentMarginPct ?? 'الافتراضي'}`);
-        if (o.inboundTwilioPerMinUsd !== c.inboundTwilioPerMinUsd) parts.push(`${c.nameAr}: تكلفة الدقيقة الواردة ${o.inboundTwilioPerMinUsd} → ${c.inboundTwilioPerMinUsd}`);
-        c.offers.forEach((f) => {
-          const of = o.offers.find((x) => x.type === f.type);
-          if (!of) return;
-          if (of.twilioMonthlyUsd !== f.twilioMonthlyUsd) parts.push(`${c.nameAr} ${TYPE_LABEL[f.type]}: تكلفة Twilio ${of.twilioMonthlyUsd} → ${f.twilioMonthlyUsd}`);
-          if (of.enabled !== f.enabled) parts.push(`${c.nameAr} ${TYPE_LABEL[f.type]}: ${f.enabled ? 'تفعيل' : 'إيقاف'}`);
+        keys.forEach((k) => {
+          if (o.margins[k] !== c.margins[k]) parts.push(`${c.nameAr}: مكسب ${LABEL[k]} ${o.margins[k] ?? 'الافتراضي'} → ${c.margins[k] ?? 'الافتراضي'}`);
         });
       });
-      next.destinations.forEach((d) => {
-        const o = old.destinations.find((x) => x.code === d.code);
-        if (!o) return;
-        if (o.twilioCallPerMinUsd !== d.twilioCallPerMinUsd) parts.push(`وجهة ${d.nameAr}: تكلفة الدقيقة ${o.twilioCallPerMinUsd} → ${d.twilioCallPerMinUsd}`);
-        if (o.twilioSmsUsd !== d.twilioSmsUsd) parts.push(`وجهة ${d.nameAr}: تكلفة الرسالة ${o.twilioSmsUsd} → ${d.twilioSmsUsd}`);
-        if (o.callMarginPct !== d.callMarginPct) parts.push(`وجهة ${d.nameAr}: مكسب المكالمات ${o.callMarginPct ?? 'الافتراضي'} → ${d.callMarginPct ?? 'الافتراضي'}`);
-        if (o.smsMarginPct !== d.smsMarginPct) parts.push(`وجهة ${d.nameAr}: مكسب الرسائل ${o.smsMarginPct ?? 'الافتراضي'} → ${d.smsMarginPct ?? 'الافتراضي'}`);
-      });
-      set({ pricing: next });
+      set({ pricing: merged });
       const details = parts.length ? parts.slice(0, 12).join(' · ') + (parts.length > 12 ? ` · و${parts.length - 12} تعديلات أخرى` : '') : 'حفظ بدون تغيير';
-      addAudit({ action: 'pricing_updated', target: 'الأسعار والمكسب', details: `${details} (يسري على كل دفع جديد لـ Twilio)` }, 'numbers_pricing_updated');
+      addAudit({ action: 'pricing_updated', target: 'نسب المكسب', details: `${details} (يسري على كل دفع جديد لـ Twilio)` }, 'numbers_pricing_updated');
       return details;
     },
 
     syncTwilioPrices: () => {
-      // simulated pull from Twilio's pricing API: costs move slightly, margins are never touched
+      // simulated pull from Twilio's pricing API: its prices move slightly, the margins are never touched
       const cfg = get().pricing;
       const r = rng(hash(String(Math.floor(Date.now() / DAY))));
       const nudge = (v: number): number => Math.round(v * (1 + (r() - 0.5) * 0.06) * 10000) / 10000;
@@ -483,9 +479,11 @@ export const useNumbersAdminStore = create<State>((set, get) => {
         countries: cfg.countries.map((c) => ({
           ...c,
           inboundTwilioPerMinUsd: c.inboundTwilioPerMinUsd ? (changed += 1, nudge(c.inboundTwilioPerMinUsd)) : 0,
+          outboundTwilioPerMinUsd: (changed += 1, nudge(c.outboundTwilioPerMinUsd)),
+          smsTwilioUsd: (changed += 1, nudge(c.smsTwilioUsd)),
+          recordingTwilioPerMinUsd: (changed += 1, nudge(c.recordingTwilioPerMinUsd)),
           offers: c.offers.map((o) => ((changed += 1), { ...o, twilioMonthlyUsd: Math.round(nudge(o.twilioMonthlyUsd) * 100) / 100 })),
         })),
-        destinations: cfg.destinations.map((d) => ((changed += 2), { ...d, twilioCallPerMinUsd: nudge(d.twilioCallPerMinUsd), twilioSmsUsd: nudge(d.twilioSmsUsd) })),
       };
       set((s) => ({ pricing: next, twilio: { ...s.twilio, lastPricingSync: new Date().toISOString() } }));
       addAudit({ action: 'prices_synced', target: 'أسعار Twilio', details: `تحديث ${changed} سعرًا من Twilio (واجهة الأسعار)، ولم تتغيّر نسب المكسب` }, 'numbers_pricing_updated');

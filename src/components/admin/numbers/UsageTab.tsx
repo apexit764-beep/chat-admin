@@ -19,7 +19,7 @@ export function UsageTab(): JSX.Element {
 
   const usage = charges.filter((c) => c.kind !== 'rental');
   const rows = usage.filter((c) => (kind === ALL || c.kind === kind) && (country === ALL || c.country === country));
-  const cname = (code: string): string => pricing.destinations.find((d) => d.code === code)?.nameAr ?? pricing.countries.find((c) => c.code === code)?.nameAr ?? code;
+  const cname = (code: string): string => pricing.countries.find((c) => c.code === code)?.nameAr ?? code;
   const e164 = (id: string): string => numbers.find((n) => n.id === id)?.e164 ?? '—';
 
   const columns: Column<Charge>[] = [
