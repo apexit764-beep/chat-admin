@@ -26,7 +26,7 @@ export const DOC_LABEL: Record<DocKey, string> = { cr: 'السجل التجار�
 export const STATUS_LABEL: Record<NumberStatus, string> = {
   active: 'مفعّل',
   pending_docs: 'بانتظار المستندات',
-  in_review: 'قيد المراجعة',
+  in_review: 'قيد مراجعة Twilio',
   pending_payment: 'بانتظار الدفع',
   suspended: 'موقوف',
   released: 'ملغي',
@@ -53,8 +53,6 @@ export interface Offer {
   enabled: boolean;
   /** what Twilio charges Qhub per month */
   twilioMonthlyUsd: number;
-  /** null = use the country's (or the default) rent margin */
-  marginPct: number | null;
   caps: Cap[];
 }
 
@@ -100,14 +98,24 @@ export function withMargin(cost: number, pct: number, decimals = 4): number {
 
 export const profitPct = (cost: number, price: number): number => (cost > 0 ? ((price - cost) / cost) * 100 : 0);
 
-export const rentMargin = (cfg: PricingConfig, c: CountryPricing, o?: Offer): number => o?.marginPct ?? c.rentMarginPct ?? cfg.margins.rent;
+/** Twilio prices a number type per country (one price for all its numbers), so the margin is set per country, falling back to the default */
+export const rentMargin = (cfg: PricingConfig, c: CountryPricing): number => c.rentMarginPct ?? cfg.margins.rent;
+
+/** what the NEXT rent payment of a number costs: today's Twilio cost and today's margin (the margin in force at the payment) */
+export function currentRent(cfg: PricingConfig, n: { country: string; type: NumberType; twilioMonthlyUsd: number }): { cost: number; pct: number; price: number } {
+  const c = cfg.countries.find((x) => x.code === n.country);
+  const o = c?.offers.find((x) => x.type === n.type);
+  const cost = o?.twilioMonthlyUsd ?? n.twilioMonthlyUsd;
+  const pct = c ? rentMargin(cfg, c) : cfg.margins.rent;
+  return { cost, pct, price: withMargin(cost, pct, 2) };
+}
 export const inboundMargin = (cfg: PricingConfig): number => cfg.margins.call;
 export const callMargin = (cfg: PricingConfig, d: DestinationPricing): number => d.callMarginPct ?? cfg.margins.call;
 export const smsMargin = (cfg: PricingConfig, d: DestinationPricing): number => d.smsMarginPct ?? cfg.margins.sms;
 export const recordingClientPerMin = (cfg: PricingConfig): number => withMargin(cfg.recording.twilioPerMinUsd, cfg.margins.recording);
 
 const FLAG: Record<string, string> = { US: '🇺🇸', CA: '🇨🇦', GB: '🇬🇧', DE: '🇩🇪', AE: '🇦🇪', EG: '🇪🇬', SA: '🇸🇦', OM: '🇴🇲' };
-const off = (type: NumberType, twilioMonthlyUsd: number, caps: Cap[], enabled = true): Offer => ({ type, enabled, twilioMonthlyUsd, marginPct: null, caps });
+const off = (type: NumberType, twilioMonthlyUsd: number, caps: Cap[], enabled = true): Offer => ({ type, enabled, twilioMonthlyUsd, caps });
 const country = (code: string, nameAr: string, dial: string, docs: DocKey[], inbound: number, offers: Offer[], enabled = true, rentMarginPct: number | null = null): CountryPricing => ({
   code, nameAr, flag: FLAG[code] ?? '', dial, enabled, docs, rentMarginPct, inboundTwilioPerMinUsd: inbound, offers,
 });
@@ -210,13 +218,12 @@ export interface TwilioConfig {
   statusWebhook: string;
 }
 
-export type AuditAction = 'pricing_updated' | 'prices_synced' | 'twilio_updated' | 'docs_approved' | 'docs_rejected' | 'suspended' | 'reactivated' | 'released' | 'gift_credit' | 'balance_settings';
+export type AuditAction = 'pricing_updated' | 'prices_synced' | 'twilio_updated' | 'docs_synced' | 'suspended' | 'reactivated' | 'released' | 'gift_credit' | 'balance_settings';
 export const AUDIT_LABEL: Record<AuditAction, string> = {
   pricing_updated: 'تعديل الأسعار والمكسب',
   prices_synced: 'مزامنة أسعار Twilio',
   twilio_updated: 'إعدادات Twilio',
-  docs_approved: 'اعتماد مستندات',
-  docs_rejected: 'رفض مستندات',
+  docs_synced: 'مزامنة حالة المستندات من Twilio',
   suspended: 'تعليق رقم',
   reactivated: 'إعادة تفعيل رقم',
   released: 'إلغاء رقم',
@@ -272,7 +279,7 @@ const SEED_NUMBERS: Omit<ClientNumber, 'marginPct' | 'twilioMonthlyUsd' | 'caps'
   { id: 'num_7', clientId: 'client_9', e164: '+4915112345678', country: 'DE', type: 'mobile', status: 'in_review', record: false, label: 'ألمانيا', boughtAt: ago(2), renewsAt: null, docs: docs(['address', 'id'], 'pending') },
   { id: 'num_8', clientId: 'client_10', e164: '+971581112233', country: 'AE', type: 'mobile', status: 'in_review', record: true, label: 'دبي', boughtAt: ago(1), renewsAt: null, docs: docs(['cr', 'address', 'id'], 'pending') },
   { id: 'num_9', clientId: 'client_11', e164: '+201112223344', country: 'EG', type: 'local', status: 'in_review', record: false, label: 'الإسكندرية', boughtAt: ago(3), renewsAt: null, docs: docs(['cr', 'id'], 'pending') },
-  { id: 'num_10', clientId: 'client_12', e164: '+442079460011', country: 'GB', type: 'local', status: 'pending_docs', record: false, label: 'بريطانيا', boughtAt: ago(4), renewsAt: null, docs: [], rejectReason: 'إثبات العنوان غير واضح، ارفع نسخة أوضح' },
+  { id: 'num_10', clientId: 'client_12', e164: '+442079460011', country: 'GB', type: 'local', status: 'pending_docs', record: false, label: 'بريطانيا', boughtAt: ago(4), renewsAt: null, docs: [], rejectReason: 'رفضته Twilio: إثبات العنوان غير واضح، ارفع نسخة أوضح' },
   { id: 'num_11', clientId: 'client_13', e164: '+14165550123', country: 'CA', type: 'local', status: 'pending_payment', record: false, label: 'كندا', boughtAt: ago(2), renewsAt: null, docs: [] },
   { id: 'num_12', clientId: 'client_14', e164: '+971561239876', country: 'AE', type: 'mobile', status: 'suspended', record: false, label: 'الشارقة', boughtAt: ago(60), renewsAt: ahead(1), docs: docs(['cr', 'address', 'id']), hold: { reason: 'رصيد الاتصالات غير كافٍ لتجديد الإيجار', at: ago(1), by: 'النظام' } },
 ];
@@ -282,7 +289,7 @@ function buildNumbers(cfg: PricingConfig): ClientNumber[] {
   return SEED_NUMBERS.filter((n) => ids.has(n.clientId)).map((n) => {
     const c = cfg.countries.find((x) => x.code === n.country)!;
     const o = c.offers.find((x) => x.type === n.type)!;
-    return { ...n, caps: o.caps, twilioMonthlyUsd: o.twilioMonthlyUsd, marginPct: rentMargin(cfg, c, o) };
+    return { ...n, caps: o.caps, twilioMonthlyUsd: o.twilioMonthlyUsd, marginPct: rentMargin(cfg, c) };
   });
 }
 
@@ -368,8 +375,8 @@ interface State {
   syncTwilioPrices: () => number;
   updateTwilio: (sid: string, token: string) => void;
   testTwilio: () => Promise<{ ok: boolean; ms: number; message: string }>;
-  approveDocs: (numberId: string) => void;
-  rejectDocs: (numberId: string, reason: string) => void;
+  /** pulls the documents' review status from Twilio (Twilio reviews them, not the admin); returns how many numbers changed */
+  syncDocs: () => number;
   suspend: (numberId: string, reason: string) => void;
   reactivate: (numberId: string) => void;
   release: (numberId: string, reason: string) => void;
@@ -423,6 +430,14 @@ export const useNumbersAdminStore = create<State>((set, get) => {
     ],
 
     savePricing: (next) => {
+      const badPct = (v: number | null): boolean => v !== null && (!Number.isFinite(v) || v < 0 || v > 1000);
+      const badCost = (v: number): boolean => !Number.isFinite(v) || v < 0;
+      const invalid =
+        Object.values(next.margins).some(badPct) ||
+        badCost(next.recording.twilioPerMinUsd) ||
+        next.countries.some((c) => badPct(c.rentMarginPct) || badCost(c.inboundTwilioPerMinUsd) || c.offers.some((o) => badCost(o.twilioMonthlyUsd))) ||
+        next.destinations.some((d) => badPct(d.callMarginPct) || badPct(d.smsMarginPct) || badCost(d.twilioCallPerMinUsd) || badCost(d.twilioSmsUsd));
+      if (invalid) return '';
       const old = get().pricing;
       const parts: string[] = [];
       (Object.keys(next.margins) as (keyof PricingConfig['margins'])[]).forEach((k) => {
@@ -440,7 +455,6 @@ export const useNumbersAdminStore = create<State>((set, get) => {
           const of = o.offers.find((x) => x.type === f.type);
           if (!of) return;
           if (of.twilioMonthlyUsd !== f.twilioMonthlyUsd) parts.push(`${c.nameAr} ${TYPE_LABEL[f.type]}: تكلفة Twilio ${of.twilioMonthlyUsd} → ${f.twilioMonthlyUsd}`);
-          if (of.marginPct !== f.marginPct) parts.push(`${c.nameAr} ${TYPE_LABEL[f.type]}: المكسب ${of.marginPct ?? 'الافتراضي'} → ${f.marginPct ?? 'الافتراضي'}`);
           if (of.enabled !== f.enabled) parts.push(`${c.nameAr} ${TYPE_LABEL[f.type]}: ${f.enabled ? 'تفعيل' : 'إيقاف'}`);
         });
       });
@@ -493,19 +507,22 @@ export const useNumbersAdminStore = create<State>((set, get) => {
         }, 600);
       }),
 
-    approveDocs: (numberId) => {
-      const n = patchNumber(numberId, (x) => ({ ...x, status: 'pending_payment', docs: x.docs.map((d) => ({ ...d, status: 'approved' as const })), rejectReason: undefined }));
-      if (n) addAudit({ action: 'docs_approved', clientId: n.clientId, target: n.e164, details: `اعتماد مستندات ${clientName(n.clientId)}، والرقم بانتظار دفع الشهر الأول` });
-    },
-    rejectDocs: (numberId, reason) => {
-      const n = patchNumber(numberId, (x) => ({ ...x, status: 'pending_docs', docs: [], rejectReason: reason }));
-      if (n) addAudit({ action: 'docs_rejected', clientId: n.clientId, target: n.e164, details: `رفض مستندات ${clientName(n.clientId)} · السبب: ${reason}` });
+    syncDocs: () => {
+      const pending = get().numbers.filter((n) => n.status === 'in_review');
+      if (pending.length === 0) return 0;
+      set((st) => ({
+        numbers: st.numbers.map((n) => (n.status === 'in_review' ? { ...n, status: 'pending_payment' as const, docs: n.docs.map((d) => ({ ...d, status: 'approved' as const })), rejectReason: undefined } : n)),
+      }));
+      addAudit({ action: 'docs_synced', target: 'مستندات الأرقام', details: `Twilio اعتمدت مستندات ${pending.length} رقم، وهي بانتظار دفع العملاء للشهر الأول` });
+      return pending.length;
     },
     suspend: (numberId, reason) => {
+      if (get().numbers.find((x) => x.id === numberId)?.status !== 'active') return;
       const n = patchNumber(numberId, (x) => ({ ...x, status: 'suspended', hold: { reason, at: new Date().toISOString(), by: actor() } }));
       if (n) addAudit({ action: 'suspended', clientId: n.clientId, target: n.e164, details: `تعليق رقم ${clientName(n.clientId)} · السبب: ${reason}` }, 'numbers_control');
     },
     reactivate: (numberId) => {
+      if (get().numbers.find((x) => x.id === numberId)?.status !== 'suspended') return;
       const n = patchNumber(numberId, (x) => {
         const { hold: _h, ...rest } = x;
         void _h;
@@ -514,10 +531,13 @@ export const useNumbersAdminStore = create<State>((set, get) => {
       if (n) addAudit({ action: 'reactivated', clientId: n.clientId, target: n.e164, details: `إعادة تفعيل رقم ${clientName(n.clientId)}` }, 'numbers_control');
     },
     release: (numberId, reason) => {
+      const cur = get().numbers.find((x) => x.id === numberId);
+      if (!cur || cur.status === 'released') return;
       const n = patchNumber(numberId, (x) => ({ ...x, status: 'released', renewsAt: null }));
       if (n) addAudit({ action: 'released', clientId: n.clientId, target: n.e164, details: `إلغاء رقم ${clientName(n.clientId)} · السبب: ${reason}` }, 'numbers_control');
     },
     giftCredit: (clientId, usd, reason) => {
+      if (!Number.isFinite(usd) || usd <= 0 || usd > 500) return;
       set((s) => ({
         balances: { ...s.balances, [clientId]: Math.round(((s.balances[clientId] ?? 0) + usd) * 100) / 100 },
         balanceTx: [{ id: nid('tx'), at: new Date().toISOString(), clientId, kind: 'gift', usd, note: `رصيد مجاني: ${reason}` }, ...s.balanceTx],

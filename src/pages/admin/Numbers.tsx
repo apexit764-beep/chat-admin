@@ -3,7 +3,7 @@ import { BarChart3, Banknote, ClipboardCheck, Hash, PhoneCall, Settings, Wallet 
 import { PERMS, useCan, useNumbersAdminStore } from '@/store/useNumbersAdminStore';
 import { cn } from '@/lib/utils';
 import { BalancesTab } from '@/components/admin/numbers/BalancesTab';
-import { NumbersTab } from '@/components/admin/numbers/NumbersTab';
+import { ClientsTab } from '@/components/admin/numbers/ClientsTab';
 import { PricingTab } from '@/components/admin/numbers/PricingTab';
 import { ReportsTab } from '@/components/admin/numbers/ReportsTab';
 import { ReviewTab } from '@/components/admin/numbers/ReviewTab';
@@ -12,8 +12,8 @@ import { UsageTab } from '@/components/admin/numbers/UsageTab';
 
 const TABS = [
   { key: 'pricing', path: '/numbers', label: 'الأسعار والمكسب', icon: Banknote },
-  { key: 'clients', path: '/numbers/clients', label: 'أرقام العملاء', icon: Hash },
-  { key: 'review', path: '/numbers/review', label: 'مراجعة المستندات', icon: ClipboardCheck },
+  { key: 'clients', path: '/numbers/clients', label: 'العملاء', icon: Hash },
+  { key: 'review', path: '/numbers/review', label: 'حالة المستندات', icon: ClipboardCheck },
   { key: 'usage', path: '/numbers/usage', label: 'المكالمات والرسائل', icon: PhoneCall },
   { key: 'balances', path: '/numbers/balances', label: 'الأرصدة', icon: Wallet },
   { key: 'reports', path: '/numbers/reports', label: 'التقارير', icon: BarChart3 },
@@ -22,8 +22,8 @@ const TABS = [
 
 const DESC: Record<string, string> = {
   pricing: 'تكلفة Twilio ونسبة المكسب لكل دولة ونوع رقم، وللمكالمات والرسائل وتسجيل المكالمات',
-  clients: 'كل الأرقام التي اشتراها العملاء، مع التعليق والإلغاء',
-  review: 'اعتماد أو رفض مستندات الأرقام التي تتطلبها الدول',
+  clients: 'صف لكل عميل ببياناته العامة، وبزر «عرض الأرقام» ترى أرقامه وتعلّقها أو تلغيها',
+  review: 'حالة مستندات الأرقام التي تراجعها Twilio (متابعة فقط)',
   usage: 'المكالمات والرسائل بتكلفة Twilio وسعر العميل وربحك من كل عملية',
   balances: 'رصيد الاتصالات لكل عميل وإعدادات الشحن والرصيد المجاني',
   reports: 'الإيراد والتكلفة والربح حسب الشهر والدولة والعميل',
@@ -62,7 +62,7 @@ export default function Numbers(): JSX.Element {
         ))}
       </div>
       {current === 'pricing' && <PricingTab />}
-      {current === 'clients' && <NumbersTab />}
+      {current === 'clients' && <ClientsTab />}
       {current === 'review' && <ReviewTab />}
       {current === 'usage' && <UsageTab />}
       {current === 'balances' && <BalancesTab />}

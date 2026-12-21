@@ -1,13 +1,13 @@
 import type { Plan } from '@/types';
 import { CUSTOM_LIMIT, UNLIMITED } from '@/types';
-import { TYPE_LABEL, useNumbersAdminStore, usd, withMargin } from '@/store/useNumbersAdminStore';
+import { TYPE_LABEL, currentRent, useNumbersAdminStore, usd } from '@/store/useNumbersAdminStore';
 import { fieldText, LIMIT_FIELDS, limitText } from '@/utils/planLimits';
 import { formatDate } from '@/utils/format';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { NumberActions } from './NumbersTab';
+import { NumberActions } from './NumberActions';
 import { NumStatus } from './shared';
 
 /** «الأرقام والاتصالات» tab of a client: its numbers, balance and spend against the plan */
@@ -16,6 +16,7 @@ export function ClientNumbersTab({ clientId, plan }: { clientId: string; plan: P
   const balance = useNumbersAdminStore((s) => s.balances[clientId]);
   const charges = useNumbersAdminStore((s) => s.charges).filter((c) => c.clientId === clientId);
   const low = useNumbersAdminStore((s) => s.balanceSettings.lowAlertUsd);
+  const pricing = useNumbersAdminStore((s) => s.pricing);
 
   const since = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const month = charges.filter((c) => new Date(c.at).getTime() >= since);
@@ -52,7 +53,7 @@ export function ClientNumbersTab({ clientId, plan }: { clientId: string; plan: P
           ) : (
             <Table>
               <TableHeader>
-                <TableRow>{['الرقم', 'النوع', 'الحالة', 'الإيجار / شهر', 'التسجيل', 'التجديد', 'الإجراءات'].map((h) => <TableHead key={h} className="text-start">{h}</TableHead>)}</TableRow>
+                <TableRow>{['الرقم', 'النوع', 'الحالة', 'الإيجار / شهر (التجديد القادم)', 'التسجيل', 'التجديد', 'الإجراءات'].map((h) => <TableHead key={h} className="text-start">{h}</TableHead>)}</TableRow>
               </TableHeader>
               <TableBody>
                 {numbers.map((n) => (
@@ -60,7 +61,7 @@ export function ClientNumbersTab({ clientId, plan }: { clientId: string; plan: P
                     <TableCell><bdi dir="ltr" className="font-mono font-semibold">{n.e164}</bdi><p className="text-[11px] text-muted-foreground">{n.label}</p></TableCell>
                     <TableCell><Badge variant="outline">{TYPE_LABEL[n.type]}</Badge></TableCell>
                     <TableCell><NumStatus status={n.status} />{n.hold && <p className="mt-0.5 max-w-[170px] text-[11px] text-red-700">{n.hold.reason}</p>}</TableCell>
-                    <TableCell dir="ltr" className="font-semibold">{usd(withMargin(n.twilioMonthlyUsd, n.marginPct, 2))}</TableCell>
+                    <TableCell dir="ltr" className="font-semibold">{usd(currentRent(pricing, n).price)}</TableCell>
                     <TableCell><Badge variant={n.record ? 'success' : 'secondary'}>{n.record ? 'مفعّل' : 'لا'}</Badge></TableCell>
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{n.renewsAt ? formatDate(n.renewsAt) : '—'}</TableCell>
                     <TableCell><NumberActions n={n} /></TableCell>

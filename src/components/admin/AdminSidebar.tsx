@@ -106,8 +106,8 @@ const navGroups: NavGroup[] = [
         icon: PhoneCall,
         children: [
           { to: '/numbers', label: 'الأسعار والمكسب', icon: Banknote },
-          { to: '/numbers/clients', label: 'أرقام العملاء', icon: Hash },
-          { to: '/numbers/review', label: 'مراجعة المستندات', icon: ClipboardCheck },
+          { to: '/numbers/clients', label: 'العملاء', icon: Hash },
+          { to: '/numbers/review', label: 'حالة المستندات', icon: ClipboardCheck },
           { to: '/numbers/usage', label: 'المكالمات والرسائل', icon: PhoneCall },
           { to: '/numbers/balances', label: 'الأرصدة', icon: Wallet },
           { to: '/numbers/reports', label: 'التقارير', icon: BarChart3 },

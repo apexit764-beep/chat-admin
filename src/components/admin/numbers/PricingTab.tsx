@@ -43,7 +43,6 @@ function validate(c: PricingConfig): string | null {
     if (k.inboundTwilioPerMinUsd < 0) return `${k.nameAr}: التكلفة لا تكون سالبة`;
     for (const o of k.offers) {
       if (o.twilioMonthlyUsd < 0) return `${k.nameAr}: التكلفة لا تكون سالبة`;
-      if (o.marginPct !== null && (o.marginPct < 0 || o.marginPct > 1000)) return `${k.nameAr}: المكسب من 0 إلى 1000%`;
     }
   }
   for (const d of c.destinations) {
@@ -174,14 +173,14 @@ export function PricingTab(): JSX.Element {
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base"><Phone className="h-4 w-4 text-primary" />أرقام الدول (الإيجار الشهري)</CardTitle>
           <p className="text-xs text-muted-foreground">
-            لكل دولة ونوع رقم: تكلفة Twilio ونسبة المكسب. الحقل الفارغ = النسبة الافتراضية (نسبة الدولة ثم الافتراضية). إيقاف الدولة أو النوع يعرضه «غير متاح» للعميل.
+            Twilio تسعّر كل نوع رقم في الدولة بسعر واحد لكل أرقامه، فتدخل تكلفته هنا. نسبة المكسب لكل دولة، والحقل الفارغ = النسبة الافتراضية لكل الدول. إيقاف الدولة أو النوع يعرضه «غير متاح» للعميل.
           </p>
         </CardHeader>
         <CardContent className="p-0">
           <Table>
             <TableHeader>
               <TableRow>
-                {['الدولة', 'للعملاء', 'مكسب الدولة', 'النوع', 'تكلفة Twilio / شهر', 'مكسب النوع', 'سعر العميل / شهر', 'ربحك / شهر'].map((h) => (
+                {['الدولة', 'للعملاء', 'مكسب الدولة', 'النوع', 'تكلفة Twilio / شهر', 'سعر العميل / شهر', 'ربحك / شهر'].map((h) => (
                   <TableHead key={h} className="text-start">{h}</TableHead>
                 ))}
               </TableRow>
@@ -229,12 +228,11 @@ export function PricingTab(): JSX.Element {
                               </div>
                             </TableCell>
                             <TableCell><NumField value={o.twilioMonthlyUsd} suffix="$" disabled={!canEdit} onChange={(v) => patchOffer(c.code, o.type, (x) => { x.twilioMonthlyUsd = v ?? 0; })} /></TableCell>
-                            <TableCell><NumField value={o.marginPct} nullable suffix="%" placeholder={String(rentMargin(cfg, c))} disabled={!canEdit} onChange={(v) => patchOffer(c.code, o.type, (x) => { x.marginPct = v; })} /></TableCell>
-                            <TableCell className="font-semibold" dir="ltr">{usd(withMargin(o.twilioMonthlyUsd, rentMargin(cfg, c, o), 2))}</TableCell>
-                            <TableCell><Profit cost={o.twilioMonthlyUsd} price={withMargin(o.twilioMonthlyUsd, rentMargin(cfg, c, o), 2)} /></TableCell>
+                            <TableCell className="font-semibold" dir="ltr">{usd(withMargin(o.twilioMonthlyUsd, rentMargin(cfg, c), 2))}</TableCell>
+                            <TableCell><Profit cost={o.twilioMonthlyUsd} price={withMargin(o.twilioMonthlyUsd, rentMargin(cfg, c), 2)} /></TableCell>
                           </>
                         ) : (
-                          <TableCell colSpan={5} className="text-sm text-muted-foreground">لا توجد أنواع أرقام لهذه الدولة (تظهر «غير متاح» للعميل)</TableCell>
+                          <TableCell colSpan={4} className="text-sm text-muted-foreground">لا توجد أنواع أرقام لهذه الدولة (تظهر «غير متاح» للعميل)</TableCell>
                         )}
                       </TableRow>
                     ))}
