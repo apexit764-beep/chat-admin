@@ -27,7 +27,7 @@ const DESC: Record<string, string> = {
   usage: 'المكالمات والرسائل بتكلفة Twilio وسعر العميل وربحك من كل عملية',
   balances: 'رصيد الاتصالات لكل عميل وإعدادات الشحن والرصيد المجاني',
   reports: 'الإيراد والتكلفة والربح حسب الشهر والدولة والعميل',
-  twilio: 'حساب Twilio وروابط الـ Webhook وسجل التدقيق. الإدارة فقط، بدون اتصال أو إرسال',
+  twilio: 'حساب Twilio وروابط الـ Webhook. الإدارة فقط، بدون اتصال أو إرسال',
 };
 
 /** «الأرقام والاتصالات»: the admin side of the client numbers feature (management only, no calling) */

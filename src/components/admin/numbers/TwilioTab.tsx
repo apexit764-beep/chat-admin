@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Copy, KeyRound, Loader2, ShieldCheck, Zap } from 'lucide-react';
-import { DataTable, type Column } from '@components/ui';
+import { Link } from 'react-router-dom';
+import { Activity, Copy, KeyRound, Loader2, ShieldCheck, Zap } from 'lucide-react';
 import { useUIStore } from '@/store/useUIStore';
-import { AUDIT_LABEL, PERMS, useCan, useNumbersAdminStore, type AuditEntry } from '@/store/useNumbersAdminStore';
-import { formatDate, formatTime, timeAgo } from '@/utils/format';
+import { PERMS, useCan, useNumbersAdminStore } from '@/store/useNumbersAdminStore';
+import { timeAgo } from '@/utils/format';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,16 +11,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FieldHint } from '@/components/ui/field-hint';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useClientName } from './shared';
 
 export function TwilioTab(): JSX.Element {
   const twilio = useNumbersAdminStore((s) => s.twilio);
-  const audit = useNumbersAdminStore((s) => s.audit);
   const update = useNumbersAdminStore((s) => s.updateTwilio);
   const test = useNumbersAdminStore((s) => s.testTwilio);
   const showToast = useUIStore((s) => s.showToast);
   const can = useCan();
-  const clientName = useClientName();
   const canEdit = can(PERMS.twilio);
   const [open, setOpen] = useState(false);
   const [sid, setSid] = useState('');
@@ -48,15 +45,6 @@ export function TwilioTab(): JSX.Element {
   const copy = async (v: string): Promise<void> => {
     try { await navigator.clipboard.writeText(v); showToast('تم النسخ'); } catch { showToast('تعذّر النسخ', 'error'); }
   };
-
-  const columns: Column<AuditEntry>[] = [
-    { key: 'at', header: 'الوقت', accessor: (a) => new Date(a.at).getTime(), cell: (a) => <span className="whitespace-nowrap text-xs">{formatDate(a.at)} {formatTime(a.at)}</span> },
-    { key: 'actor', header: 'من', accessor: (a) => a.actor, cell: (a) => <span className="text-sm font-medium">{a.actor}</span> },
-    { key: 'action', header: 'الإجراء', accessor: (a) => AUDIT_LABEL[a.action], cell: (a) => <Badge variant={a.action === 'suspended' || a.action === 'released' ? 'destructive' : 'secondary'}>{AUDIT_LABEL[a.action]}</Badge> },
-    { key: 'client', header: 'العميل', accessor: (a) => (a.clientId ? clientName(a.clientId) : ''), cell: (a) => <span className="text-sm">{a.clientId ? clientName(a.clientId) : '—'}</span> },
-    { key: 'target', header: 'الهدف', accessor: (a) => a.target, cell: (a) => <span className="text-sm">{a.target}</span> },
-    { key: 'details', header: 'التفاصيل', sortable: false, cell: (a) => <span className="text-xs text-muted-foreground">{a.details}</span> },
-  ];
 
   return (
     <div className="space-y-4">
@@ -103,16 +91,17 @@ export function TwilioTab(): JSX.Element {
         </Card>
       </div>
 
-      <div>
-        <h3 className="mb-2 text-base font-bold">سجل التدقيق</h3>
-        <DataTable data={audit} columns={columns} rowKey={(a) => a.id} searchPlaceholder="ابحث في السجل..." searchAccessor={(a) => `${a.actor} ${a.target} ${a.details}`} pageSize={8} />
-      </div>
+      <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <Activity className="h-3.5 w-3.5" />
+        كل تعديلات الأرقام والاتصالات (الأسعار والنسب، حالة المستندات، التعليق والإلغاء، الرصيد المجاني، بيانات Twilio) تُسجَّل في
+        <Link to="/activity" className="font-medium text-primary hover:underline">سجل النشاط</Link>.
+      </p>
 
       <Dialog open={open} onOpenChange={(o) => !o && close()}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>تحديث بيانات Twilio</DialogTitle>
-            <DialogDescription>اترك الحقل فارغًا إن لم ترد تغييره. التغيير يُسجَّل في التدقيق بدون القيم.</DialogDescription>
+            <DialogDescription>اترك الحقل فارغًا إن لم ترد تغييره. التغيير يُسجَّل في سجل النشاط بدون القيم.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5"><Label>Account SID</Label><Input dir="ltr" autoComplete="off" placeholder={`AC••••${twilio.sidLast4}`} value={sid} onChange={(e) => { setSid(e.target.value); setErr(''); }} /></div>

@@ -1253,7 +1253,13 @@ export type ActivityAction =
   | 'datasource_platform_updated'
   | 'datasource_security_updated'
   | 'numbers_pricing_updated'
-  | 'numbers_control'
+  | 'numbers_prices_synced'
+  | 'numbers_docs_synced'
+  | 'numbers_suspended'
+  | 'numbers_reactivated'
+  | 'numbers_released'
+  | 'numbers_gift_credit'
+  | 'numbers_balance_settings'
   | 'numbers_twilio_updated';
 
 export interface ActivityEntry {
@@ -1270,6 +1276,10 @@ export interface ActivityEntry {
 }
 
 export const activityLog: ActivityEntry[] = [
+  // Numbers and calls (the admin has no separate audit log: everything is here)
+  { id: 'act_num_seed_1', action: 'numbers_prices_synced', actor: 'محمد الكندي', actorEmail: 'admin@apexes.click', actorRole: 'admin', target: 'أسعار Twilio', details: 'تحديث 24 سعرًا من Twilio، ولم تتغيّر نسب المكسب', timestamp: nowMinus(60 * 24 * 9) },
+  { id: 'act_num_seed_2', action: 'numbers_pricing_updated', actor: 'محمد الكندي', actorEmail: 'admin@apexes.click', actorRole: 'admin', target: 'نسب المكسب', details: 'الإمارات: مكسب الأرقام 30% → 40%', timestamp: nowMinus(60 * 24 * 14) },
+  { id: 'act_num_seed_3', action: 'numbers_suspended', actor: 'النظام', actorEmail: '', actorRole: 'system', clientId: 'client_14', target: '+971561239876', details: 'تعليق رقم تلقائي · السبب: رصيد الاتصالات غير كافٍ لتجديد الإيجار', timestamp: nowMinus(60 * 24) },
   // Referral program
   { id: 'act_r1', action: 'referral_settings_updated', actor: 'محمد الكندي', actorEmail: 'admin@apexes.click', actorRole: 'admin', target: 'برنامج المروّجين', details: 'تعديل النقاط · نقاط باقة الأعمال (شهري): 1000 → 1500', timestamp: nowMinus(60 * 24 * 12) },
   // Vendors

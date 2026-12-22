@@ -86,8 +86,14 @@ const actionMeta: Record<ActivityAction, { label: string; icon: React.ElementTyp
   datasource_killed: { label: 'إيقاف/تفعيل مصدر بيانات', icon: Shield, color: 'text-red-500 bg-red-500/10' },
   datasource_platform_updated: { label: 'إعدادات منصات البيانات', icon: Settings, color: 'text-slate-500 bg-slate-500/10' },
   datasource_security_updated: { label: 'أمان مصادر البيانات', icon: Shield, color: 'text-amber-500 bg-amber-500/10' },
-  numbers_pricing_updated: { label: 'أسعار ومكسب الأرقام', icon: CreditCard, color: 'text-emerald-500 bg-emerald-500/10' },
-  numbers_control: { label: 'إدارة أرقام العملاء', icon: Shield, color: 'text-red-500 bg-red-500/10' },
+  numbers_pricing_updated: { label: 'نسب مكسب الأرقام', icon: CreditCard, color: 'text-emerald-500 bg-emerald-500/10' },
+  numbers_prices_synced: { label: 'تحديث أسعار Twilio', icon: CreditCard, color: 'text-emerald-500 bg-emerald-500/10' },
+  numbers_docs_synced: { label: 'تحديث حالة مستندات الأرقام', icon: Shield, color: 'text-sky-500 bg-sky-500/10' },
+  numbers_suspended: { label: 'تعليق رقم', icon: Shield, color: 'text-red-500 bg-red-500/10' },
+  numbers_reactivated: { label: 'إعادة تفعيل رقم', icon: UserCheck, color: 'text-green-500 bg-green-500/10' },
+  numbers_released: { label: 'إلغاء رقم', icon: XCircle, color: 'text-red-500 bg-red-500/10' },
+  numbers_gift_credit: { label: 'رصيد اتصالات مجاني', icon: CreditCard, color: 'text-violet-500 bg-violet-500/10' },
+  numbers_balance_settings: { label: 'إعدادات رصيد الاتصالات', icon: Settings, color: 'text-slate-500 bg-slate-500/10' },
   numbers_twilio_updated: { label: 'إعدادات Twilio', icon: Settings, color: 'text-slate-500 bg-slate-500/10' },
 };
 
@@ -101,7 +107,7 @@ const filterGroups: Record<ActionFilter, { label: string; actions: ActivityActio
   vendors: { label: 'المسوقون بالعمولة', actions: ['vendor_created', 'vendor_updated', 'vendor_frozen', 'vendor_unfrozen', 'vendor_invite_resent', 'vendor_commission_recorded', 'vendor_commission_cancelled', 'vendor_payout_rejected', 'vendor_payout_transferred', 'vendor_settings_updated', 'vendor_profile_changed'] },
   referrals: { label: 'المروّجون', actions: ['referral_settings_updated', 'referral_program_toggled'] },
   datasources: { label: 'مصادر البيانات', actions: ['datasource_killed', 'datasource_platform_updated', 'datasource_security_updated'] },
-  numbers: { label: 'الأرقام والاتصالات', actions: ['numbers_pricing_updated', 'numbers_control', 'numbers_twilio_updated'] },
+  numbers: { label: 'الأرقام والاتصالات', actions: ['numbers_pricing_updated', 'numbers_prices_synced', 'numbers_docs_synced', 'numbers_suspended', 'numbers_reactivated', 'numbers_released', 'numbers_gift_credit', 'numbers_balance_settings', 'numbers_twilio_updated'] },
   settings: { label: 'الإعدادات', actions: ['settings_updated', 'paymob_updated'] },
 };
 

@@ -220,28 +220,6 @@ export interface TwilioConfig {
   statusWebhook: string;
 }
 
-export type AuditAction = 'pricing_updated' | 'prices_synced' | 'twilio_updated' | 'docs_synced' | 'suspended' | 'reactivated' | 'released' | 'gift_credit' | 'balance_settings';
-export const AUDIT_LABEL: Record<AuditAction, string> = {
-  pricing_updated: 'تعديل الأسعار والمكسب',
-  prices_synced: 'تحديث أسعار Twilio',
-  twilio_updated: 'إعدادات Twilio',
-  docs_synced: 'مزامنة حالة المستندات من Twilio',
-  suspended: 'تعليق رقم',
-  reactivated: 'إعادة تفعيل رقم',
-  released: 'إلغاء رقم',
-  gift_credit: 'رصيد مجاني',
-  balance_settings: 'إعدادات الرصيد',
-};
-export interface AuditEntry {
-  id: string;
-  at: string;
-  actor: string;
-  action: AuditAction;
-  clientId?: string;
-  target: string;
-  details: string;
-}
-
 /* ------------------------------ seeds ------------------------------ */
 
 const DAY = 86400000;
@@ -372,7 +350,6 @@ interface State {
   balanceTx: BalanceTx[];
   balanceSettings: BalanceSettings;
   twilio: TwilioConfig;
-  audit: AuditEntry[];
 
   savePricing: (next: PricingConfig) => string;
   syncTwilioPrices: () => number;
@@ -391,18 +368,15 @@ export const useNumbersAdminStore = create<State>((set, get) => {
   const actor = (): string => useAuthStore.getState().user?.name ?? 'مسؤول النظام';
   const clientName = (id: string): string => useAdminStore.getState().clients.find((c) => c.id === id)?.companyName ?? id;
 
-  const addAudit = (e: Omit<AuditEntry, 'id' | 'at' | 'actor'>, mirror?: ActivityAction): void => {
-    const by = actor();
-    set((s) => ({ audit: [{ ...e, id: nid('au'), at: new Date().toISOString(), actor: by }, ...s.audit] }));
-    if (mirror) {
-      const user = useAuthStore.getState().user;
-      useAdminStore.setState((s) => ({
-        activityLog: [
-          { id: nid('act_num'), action: mirror, actor: by, actorEmail: user?.email ?? '', actorRole: 'admin' as const, target: e.target, details: e.details, timestamp: new Date().toISOString() },
-          ...s.activityLog,
-        ],
-      }));
-    }
+  /** every admin action on this module is written to the admin activity log (سجل النشاط): there is no separate audit log */
+  const logActivity = (action: ActivityAction, e: { clientId?: string; target: string; details: string }): void => {
+    const user = useAuthStore.getState().user;
+    useAdminStore.setState((s) => ({
+      activityLog: [
+        { id: nid('act_num'), action, actor: actor(), actorEmail: user?.email ?? '', actorRole: 'admin' as const, clientId: e.clientId, target: e.target, details: e.details, timestamp: new Date().toISOString() },
+        ...s.activityLog,
+      ],
+    }));
   };
 
   const patchNumber = (id: string, patch: (n: ClientNumber) => ClientNumber): ClientNumber | undefined => {
@@ -426,11 +400,6 @@ export const useNumbersAdminStore = create<State>((set, get) => {
     ],
     balanceSettings: SEED_BALANCE_SETTINGS,
     twilio: SEED_TWILIO,
-    audit: [
-      { id: 'au1', at: ago(9), actor: 'مدير النظام', action: 'prices_synced', target: 'أسعار Twilio', details: 'تحديث 24 سعرًا من Twilio، ولم تتغيّر نسب المكسب' },
-      { id: 'au2', at: ago(14), actor: 'مدير النظام', action: 'pricing_updated', target: 'نسب المكسب', details: 'مكسب الإمارات للإيجار 30% → 40%' },
-      { id: 'au3', at: ago(1), actor: 'النظام', action: 'suspended', clientId: 'client_14', target: '+971561239876', details: 'رصيد الاتصالات غير كافٍ لتجديد الإيجار' },
-    ],
 
     savePricing: (next) => {
       const badPct = (v: number | null): boolean => v !== null && (!Number.isFinite(v) || v < 0 || v > 1000);
@@ -464,7 +433,7 @@ export const useNumbersAdminStore = create<State>((set, get) => {
       });
       set({ pricing: merged });
       const details = parts.length ? parts.slice(0, 12).join(' · ') + (parts.length > 12 ? ` · و${parts.length - 12} تعديلات أخرى` : '') : 'حفظ بدون تغيير';
-      addAudit({ action: 'pricing_updated', target: 'نسب المكسب', details: `${details} (يسري على كل دفع جديد لـ Twilio)` }, 'numbers_pricing_updated');
+      logActivity('numbers_pricing_updated', { target: 'نسب المكسب', details: `${details} (يسري على كل دفع جديد لـ Twilio)` });
       return details;
     },
 
@@ -486,13 +455,13 @@ export const useNumbersAdminStore = create<State>((set, get) => {
         })),
       };
       set((s) => ({ pricing: next, twilio: { ...s.twilio, lastPricingSync: new Date().toISOString() } }));
-      addAudit({ action: 'prices_synced', target: 'أسعار Twilio', details: `تحديث ${changed} سعرًا من Twilio (واجهة الأسعار)، ولم تتغيّر نسب المكسب` }, 'numbers_pricing_updated');
+      logActivity('numbers_prices_synced', { target: 'أسعار Twilio', details: `تحديث ${changed} سعرًا من Twilio (واجهة الأسعار)، ولم تتغيّر نسب المكسب` });
       return changed;
     },
 
     updateTwilio: (sid, token) => {
       set((s) => ({ twilio: { ...s.twilio, sidLast4: sid.trim() ? sid.trim().slice(-4) : s.twilio.sidLast4, tokenLast4: token.trim() ? token.trim().slice(-4) : s.twilio.tokenLast4, connected: true, lastTest: null } }));
-      addAudit({ action: 'twilio_updated', target: 'حساب Twilio', details: `تحديث ${[sid.trim() && 'Account SID', token.trim() && 'Auth Token'].filter(Boolean).join(' و ')} (بدون القيم)` }, 'numbers_twilio_updated');
+      logActivity('numbers_twilio_updated', { target: 'حساب Twilio', details: `تحديث ${[sid.trim() && 'Account SID', token.trim() && 'Auth Token'].filter(Boolean).join(' و ')} (بدون القيم)` });
     },
 
     testTwilio: () =>
@@ -511,13 +480,13 @@ export const useNumbersAdminStore = create<State>((set, get) => {
       set((st) => ({
         numbers: st.numbers.map((n) => (n.status === 'in_review' ? { ...n, status: 'pending_payment' as const, docs: n.docs.map((d) => ({ ...d, status: 'approved' as const })), rejectReason: undefined } : n)),
       }));
-      addAudit({ action: 'docs_synced', target: 'مستندات الأرقام', details: `Twilio اعتمدت مستندات ${pending.length} رقم، وهي بانتظار دفع العملاء للشهر الأول` });
+      logActivity('numbers_docs_synced', { target: 'مستندات الأرقام', details: `Twilio اعتمدت مستندات ${pending.length} رقم، وهي بانتظار دفع العملاء للشهر الأول` });
       return pending.length;
     },
     suspend: (numberId, reason) => {
       if (get().numbers.find((x) => x.id === numberId)?.status !== 'active') return;
       const n = patchNumber(numberId, (x) => ({ ...x, status: 'suspended', hold: { reason, at: new Date().toISOString(), by: actor() } }));
-      if (n) addAudit({ action: 'suspended', clientId: n.clientId, target: n.e164, details: `تعليق رقم ${clientName(n.clientId)} · السبب: ${reason}` }, 'numbers_control');
+      if (n) logActivity('numbers_suspended', { clientId: n.clientId, target: n.e164, details: `تعليق رقم ${clientName(n.clientId)} · السبب: ${reason}` });
     },
     reactivate: (numberId) => {
       if (get().numbers.find((x) => x.id === numberId)?.status !== 'suspended') return;
@@ -526,13 +495,13 @@ export const useNumbersAdminStore = create<State>((set, get) => {
         void _h;
         return { ...rest, status: 'active' as const };
       });
-      if (n) addAudit({ action: 'reactivated', clientId: n.clientId, target: n.e164, details: `إعادة تفعيل رقم ${clientName(n.clientId)}` }, 'numbers_control');
+      if (n) logActivity('numbers_reactivated', { clientId: n.clientId, target: n.e164, details: `إعادة تفعيل رقم ${clientName(n.clientId)}` });
     },
     release: (numberId, reason) => {
       const cur = get().numbers.find((x) => x.id === numberId);
       if (!cur || cur.status === 'released') return;
       const n = patchNumber(numberId, (x) => ({ ...x, status: 'released', renewsAt: null }));
-      if (n) addAudit({ action: 'released', clientId: n.clientId, target: n.e164, details: `إلغاء رقم ${clientName(n.clientId)} · السبب: ${reason}` }, 'numbers_control');
+      if (n) logActivity('numbers_released', { clientId: n.clientId, target: n.e164, details: `إلغاء رقم ${clientName(n.clientId)} · السبب: ${reason}` });
     },
     giftCredit: (clientId, usd, reason) => {
       if (!Number.isFinite(usd) || usd <= 0 || usd > 500) return;
@@ -540,11 +509,11 @@ export const useNumbersAdminStore = create<State>((set, get) => {
         balances: { ...s.balances, [clientId]: Math.round(((s.balances[clientId] ?? 0) + usd) * 100) / 100 },
         balanceTx: [{ id: nid('tx'), at: new Date().toISOString(), clientId, kind: 'gift', usd, note: `رصيد مجاني: ${reason}` }, ...s.balanceTx],
       }));
-      addAudit({ action: 'gift_credit', clientId, target: clientName(clientId), details: `إضافة $${usd} رصيد اتصالات مجاني · السبب: ${reason}` }, 'numbers_control');
+      logActivity('numbers_gift_credit', { clientId, target: clientName(clientId), details: `إضافة $${usd} رصيد اتصالات مجاني · السبب: ${reason}` });
     },
     saveBalanceSettings: (next) => {
       set({ balanceSettings: next });
-      addAudit({ action: 'balance_settings', target: 'رصيد الاتصالات', details: `الشحن من $${next.minUsd} إلى $${next.maxUsd} · الباقات ${next.packs.map((p) => `$${p}`).join('، ')} · تنبيه عند أقل من $${next.lowAlertUsd}` });
+      logActivity('numbers_balance_settings', { target: 'رصيد الاتصالات', details: `الشحن من $${next.minUsd} إلى $${next.maxUsd} · الباقات ${next.packs.map((p) => `$${p}`).join('، ')} · تنبيه عند أقل من $${next.lowAlertUsd}` });
     },
   };
 });

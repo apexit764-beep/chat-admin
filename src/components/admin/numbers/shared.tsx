@@ -136,7 +136,7 @@ export function ReasonDialog({
           <div className="space-y-1.5">
             <Label>السبب *</Label>
             <Textarea rows={3} value={reason} onChange={(e) => { setReason(e.target.value); setErr(''); }} />
-            {err ? <p className="text-xs text-destructive">{err}</p> : <FieldHint>مطلوب. يُسجَّل في سجل التدقيق.</FieldHint>}
+            {err ? <p className="text-xs text-destructive">{err}</p> : <FieldHint>مطلوب. يُسجَّل في سجل النشاط.</FieldHint>}
           </div>
         </div>
         <DialogFooter className="gap-2 sm:gap-0">
