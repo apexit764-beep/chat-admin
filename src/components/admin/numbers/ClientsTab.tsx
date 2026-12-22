@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Eye, ExternalLink } from 'lucide-react';
 import { DataTable, Drawer, type Column } from '@components/ui';
 import { useAdminStore } from '@/store/useAdminStore';
-import { useNumbersAdminStore, usd } from '@/store/useNumbersAdminStore';
+import { isLowBalance, minutePrice, useNumbersAdminStore, usd, usd4 } from '@/store/useNumbersAdminStore';
 import { avatarColor } from '@/utils/format';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +21,8 @@ interface Row {
   suspended: number;
   waiting: number;
   balance: number;
+  /** the price of one call minute on the client's active numbers */
+  minute: number;
   spend: number;
   profit: number;
 }
@@ -32,7 +34,7 @@ export function ClientsTab(): JSX.Element {
   const numbers = useNumbersAdminStore((s) => s.numbers);
   const charges = useNumbersAdminStore((s) => s.charges);
   const balances = useNumbersAdminStore((s) => s.balances);
-  const lowAlert = useNumbersAdminStore((s) => s.balanceSettings.lowAlertUsd);
+  const pricing = useNumbersAdminStore((s) => s.pricing);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const rows = useMemo<Row[]>(() => {
@@ -54,11 +56,12 @@ export function ClientsTab(): JSX.Element {
         suspended: mine.filter((n) => n.status === 'suspended').length,
         waiting: mine.filter((n) => n.status === 'in_review' || n.status === 'pending_docs' || n.status === 'pending_payment').length,
         balance: balances[id] ?? 0,
+        minute: minutePrice(pricing, numbers, id),
         spend: month.reduce((a, x) => a + x.clientUsd, 0),
         profit: month.reduce((a, x) => a + x.clientUsd - x.twilioUsd, 0),
       }];
     });
-  }, [clients, plans, numbers, charges, balances]);
+  }, [clients, plans, numbers, charges, balances, pricing]);
 
   const columns: Column<Row>[] = [
     {
@@ -93,7 +96,7 @@ export function ClientsTab(): JSX.Element {
       cell: (r) => (
         <div className="flex items-center gap-2" dir="ltr">
           <b>{usd(r.balance)}</b>
-          {r.balance < lowAlert && <Badge variant="warning">منخفض</Badge>}
+          {isLowBalance(r.balance, r.minute) && <Badge variant="warning" title={`أقل من سعر دقيقة مكالمة (${usd4(r.minute)})`}>أقل من سعر الدقيقة</Badge>}
         </div>
       ),
     },

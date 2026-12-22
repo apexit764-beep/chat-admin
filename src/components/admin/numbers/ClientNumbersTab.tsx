@@ -1,6 +1,6 @@
 import type { Plan } from '@/types';
 import { CUSTOM_LIMIT, UNLIMITED } from '@/types';
-import { TYPE_LABEL, currentRent, useNumbersAdminStore, usd } from '@/store/useNumbersAdminStore';
+import { TYPE_LABEL, currentRent, isLowBalance, minutePrice, useNumbersAdminStore, usd, usd4 } from '@/store/useNumbersAdminStore';
 import { fieldText, LIMIT_FIELDS, limitText } from '@/utils/planLimits';
 import { formatDate } from '@/utils/format';
 import { Badge } from '@/components/ui/badge';
@@ -15,8 +15,8 @@ export function ClientNumbersTab({ clientId, plan }: { clientId: string; plan: P
   const numbers = useNumbersAdminStore((s) => s.numbers).filter((n) => n.clientId === clientId && n.status !== 'released');
   const balance = useNumbersAdminStore((s) => s.balances[clientId]);
   const charges = useNumbersAdminStore((s) => s.charges).filter((c) => c.clientId === clientId);
-  const low = useNumbersAdminStore((s) => s.balanceSettings.lowAlertUsd);
   const pricing = useNumbersAdminStore((s) => s.pricing);
+  const minute = minutePrice(pricing, numbers, clientId);
 
   const since = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const month = charges.filter((c) => new Date(c.at).getTime() >= since);
@@ -33,7 +33,7 @@ export function ClientNumbersTab({ clientId, plan }: { clientId: string; plan: P
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">رصيد الاتصالات</p><p className="mt-1 flex items-center gap-2 text-lg font-bold" dir="ltr">{usd(balance ?? 0)}{(balance ?? 0) < low && <Badge variant="warning">منخفض</Badge>}</p></div>
+        <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">رصيد الاتصالات</p><p className="mt-1 flex items-center gap-2 text-lg font-bold" dir="ltr">{usd(balance ?? 0)}{isLowBalance(balance ?? 0, minute) && <Badge variant="warning" title={`أقل من سعر دقيقة مكالمة (${usd4(minute)})`}>أقل من سعر الدقيقة</Badge>}</p></div>
         <div className="rounded-xl border p-3">
           <p className="text-xs text-muted-foreground">الأرقام مقابل الباقة</p>
           <p className="mt-1 text-lg font-bold" dir="ltr">{used} <span className="text-sm font-medium text-muted-foreground">/ {limitText(limit)}</span></p>

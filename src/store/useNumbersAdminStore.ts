@@ -108,6 +108,24 @@ export const recordingClient = (cfg: PricingConfig, c: CountryPricing): number =
 /** the country row for a code, falling back to «باقي الدول» (the last row) */
 export const countryOf = (cfg: PricingConfig, code: string): CountryPricing => cfg.countries.find((x) => x.code === code) ?? cfg.countries[cfg.countries.length - 1];
 
+/**
+ * the price of ONE minute of a call on a client's active numbers: the dearest of their countries, inbound or outbound.
+ * When the balance falls below it the client is notified (there is no threshold the admin sets). 0 = no active number.
+ */
+export function minutePrice(cfg: PricingConfig, numbers: { clientId: string; country: string; status: NumberStatus }[], clientId: string): number {
+  const codes = new Set(numbers.filter((n) => n.clientId === clientId && n.status === 'active').map((n) => n.country));
+  let max = 0;
+  codes.forEach((code) => {
+    const c = countryOf(cfg, code);
+    const m = callMargin(cfg, c);
+    max = Math.max(max, c.inboundTwilioPerMinUsd ? withMargin(c.inboundTwilioPerMinUsd, m) : 0, withMargin(c.outboundTwilioPerMinUsd, m));
+  });
+  return max;
+}
+
+/** the client's balance is below the price of one minute: it gets the low-balance notification */
+export const isLowBalance = (balance: number, minute: number): boolean => minute > 0 && balance < minute;
+
 /** what the NEXT rent payment of a number costs: today's Twilio cost and today's margin (the margin in force at the payment) */
 export function currentRent(cfg: PricingConfig, n: { country: string; type: NumberType; twilioMonthlyUsd: number }): { cost: number; pct: number; price: number } {
   const c = cfg.countries.find((x) => x.code === n.country);
@@ -202,12 +220,12 @@ export interface BalanceTx {
   note: string;
 }
 
+/** the quick top-up packs the client picks from; the client can also type any amount: there is no minimum or maximum */
 export interface BalanceSettings {
   packs: number[];
-  minUsd: number;
-  maxUsd: number;
-  lowAlertUsd: number;
 }
+
+export const MAX_PACKS = 6;
 
 export interface TwilioConfig {
   sidLast4: string;
@@ -322,9 +340,9 @@ function buildCharges(cfg: PricingConfig, numbers: ClientNumber[]): Charge[] {
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-const SEED_BALANCE_CLIENTS: Record<string, number> = { client_2: 7.34, client_3: 21.9, client_5: 3.2, client_6: 12.5, client_9: 0, client_10: 0, client_11: 0, client_12: 0, client_13: 0, client_14: 0.4 };
+const SEED_BALANCE_CLIENTS: Record<string, number> = { client_2: 7.34, client_3: 21.9, client_5: 3.2, client_6: 0.09, client_9: 0, client_10: 0, client_11: 0, client_12: 0, client_13: 0, client_14: 0.4 };
 
-export const SEED_BALANCE_SETTINGS: BalanceSettings = { packs: [5, 10, 25, 50], minUsd: 5, maxUsd: 500, lowAlertUsd: 5 };
+export const SEED_BALANCE_SETTINGS: BalanceSettings = { packs: [5, 10, 25, 50] };
 
 const SEED_TWILIO: TwilioConfig = {
   sidLast4: '9c3e',
@@ -512,8 +530,12 @@ export const useNumbersAdminStore = create<State>((set, get) => {
       logActivity('numbers_gift_credit', { clientId, target: clientName(clientId), details: `إضافة $${usd} رصيد اتصالات مجاني · السبب: ${reason}` });
     },
     saveBalanceSettings: (next) => {
-      set({ balanceSettings: next });
-      logActivity('numbers_balance_settings', { target: 'رصيد الاتصالات', details: `الشحن من $${next.minUsd} إلى $${next.maxUsd} · الباقات ${next.packs.map((p) => `$${p}`).join('، ')} · تنبيه عند أقل من $${next.lowAlertUsd}` });
+      const packs = [...next.packs];
+      const valid = packs.length >= 1 && packs.length <= MAX_PACKS && packs.every((p) => Number.isFinite(p) && p > 0) && new Set(packs).size === packs.length;
+      if (!valid) return;
+      packs.sort((a, b) => a - b);
+      set({ balanceSettings: { packs } });
+      logActivity('numbers_balance_settings', { target: 'رصيد الاتصالات', details: `باقات الشحن: ${packs.map((p) => `$${p}`).join('، ')}` });
     },
   };
 });
