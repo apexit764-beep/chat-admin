@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
-import { Banknote, Percent, Receipt, TrendingUp } from 'lucide-react';
+import { Banknote, Bot, Percent, Receipt, Timer, TrendingUp } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { StatCard } from '@components/ui';
-import { KIND_LABEL, monthTotals, useNumbersAdminStore, usd, type ChargeKind } from '@/store/useNumbersAdminStore';
+import { KIND_LABEL, chargeCost, monthTotals, useNumbersAdminStore, usd, type ChargeKind } from '@/store/useNumbersAdminStore';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useClientName } from './shared';
 
-const COLORS = ['#2563eb', '#7c3aed', '#0891b2', '#f59e0b', '#10b981'];
+const COLORS = ['#2563eb', '#7c3aed', '#0891b2', '#f59e0b', '#e11d48', '#10b981'];
+const mmss = (s: number): string => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
 export function ReportsTab(): JSX.Element {
@@ -23,16 +24,20 @@ export function ReportsTab(): JSX.Element {
       return { name: MONTHS[d.getMonth()], revenue: +t.revenue.toFixed(2), cost: +t.cost.toFixed(2), profit: +(t.revenue - t.cost).toFixed(2) };
     });
     const cur = monthsArr[5];
-    const byKind = (['rental', 'call_in', 'call_out', 'sms_out'] as ChargeKind[]).map((k) => {
+    const byKind = (['rental', 'call_in', 'call_out', 'sms_out', 'ai_call'] as ChargeKind[]).map((k) => {
       const list = charges.filter((c) => c.kind === k);
       const recProfit = list.reduce((a, c) => a + (c.recording ? c.recording.clientUsd - c.recording.twilioUsd : 0), 0);
-      const profit = list.reduce((a, c) => a + (c.clientUsd - c.twilioUsd), 0) - recProfit;
+      const profit = list.reduce((a, c) => a + (c.clientUsd - chargeCost(c)), 0) - recProfit;
       return { name: KIND_LABEL[k], value: +profit.toFixed(2) };
     });
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const aiMonth = charges.filter((c) => c.kind === 'ai_call' && new Date(c.at).getTime() >= monthStart);
+    const aiMinutes = aiMonth.reduce((a, c) => a + (c.ai?.minutes ?? 0), 0);
+    const aiAvgSec = aiMonth.length ? aiMonth.reduce((a, c) => a + (c.durationSec ?? 0), 0) / aiMonth.length : 0;
     const recording = +charges.reduce((a, c) => a + (c.recording ? c.recording.clientUsd - c.recording.twilioUsd : 0), 0).toFixed(2);
     byKind.push({ name: 'تسجيل المكالمات', value: recording });
     const byCountry = new Map<string, number>();
-    charges.forEach((c) => byCountry.set(c.country, (byCountry.get(c.country) ?? 0) + (c.clientUsd - c.twilioUsd)));
+    charges.forEach((c) => byCountry.set(c.country, (byCountry.get(c.country) ?? 0) + (c.clientUsd - chargeCost(c))));
     const countryRows = [...byCountry.entries()]
       .map(([code, v]) => ({ name: pricing.countries.find((x) => x.code === code)?.nameAr ?? code, value: +v.toFixed(2) }))
       .sort((a, b) => b.value - a.value)
@@ -41,11 +46,11 @@ export function ReportsTab(): JSX.Element {
     charges.forEach((c) => {
       const x = byClient.get(c.clientId) ?? { revenue: 0, profit: 0 };
       x.revenue += c.clientUsd;
-      x.profit += c.clientUsd - c.twilioUsd;
+      x.profit += c.clientUsd - chargeCost(c);
       byClient.set(c.clientId, x);
     });
     const top = [...byClient.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.revenue - a.revenue).slice(0, 8);
-    return { months: monthsArr, cur, byKind: byKind.filter((x) => x.value > 0), countryRows, top };
+    return { months: monthsArr, cur, byKind: byKind.filter((x) => x.value > 0), countryRows, top, aiMinutes, aiAvgSec, aiCalls: aiMonth.length };
   }, [charges, pricing]);
 
   const effMargin = data.cur.cost ? Math.round(((data.cur.revenue - data.cur.cost) / data.cur.cost) * 100) : 0;
@@ -54,9 +59,13 @@ export function ReportsTab(): JSX.Element {
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="إيراد هذا الشهر" value={usd(data.cur.revenue)} icon={<Banknote className="h-4 w-4" />} iconBg="bg-primary/10" iconColor="text-primary" />
-        <StatCard label="تكلفة Twilio هذا الشهر" value={usd(data.cur.cost)} icon={<Receipt className="h-4 w-4" />} iconBg="bg-warning/15" iconColor="text-warning" />
+        <StatCard label="التكلفة هذا الشهر (Twilio وElevenLabs)" value={usd(data.cur.cost)} icon={<Receipt className="h-4 w-4" />} iconBg="bg-warning/15" iconColor="text-warning" />
         <StatCard label="ربحك هذا الشهر" value={usd(data.cur.profit)} icon={<TrendingUp className="h-4 w-4" />} iconBg="bg-success/15" iconColor="text-success" />
         <StatCard label="نسبة المكسب الفعلية" value={`${effMargin}%`} icon={<Percent className="h-4 w-4" />} iconBg="bg-info/15" iconColor="text-info" />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <StatCard label="دقائق المساعد هذا الشهر" value={data.aiMinutes.toLocaleString('en-US')} icon={<Bot className="h-4 w-4" />} iconBg="bg-primary/10" iconColor="text-primary" />
+        <StatCard label="متوسط مدة مكالمة المساعد" value={data.aiCalls ? mmss(data.aiAvgSec) : '—'} icon={<Timer className="h-4 w-4" />} iconBg="bg-info/15" iconColor="text-info" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">

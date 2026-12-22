@@ -1260,7 +1260,17 @@ export type ActivityAction =
   | 'numbers_released'
   | 'numbers_gift_credit'
   | 'numbers_balance_settings'
-  | 'numbers_twilio_updated';
+  | 'numbers_twilio_updated'
+  | 'numbers_voice_key_updated'
+  | 'numbers_voice_tested'
+  | 'numbers_voice_toggled'
+  | 'numbers_voice_settings_updated'
+  | 'numbers_voice_voice_changed'
+  | 'numbers_voice_dialect_toggled'
+  | 'numbers_voice_llm_changed'
+  | 'numbers_voice_synced'
+  | 'numbers_voice_client_stopped'
+  | 'numbers_voice_client_resumed';
 
 export interface ActivityEntry {
   id: string;

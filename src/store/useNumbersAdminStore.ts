@@ -2,6 +2,21 @@ import { create } from 'zustand';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useAdminStore } from '@/store/useAdminStore';
 import type { ActivityAction } from '@/store/adminMockData';
+import type { PlanTier } from '@/types';
+import {
+  DIALECTS,
+  DIALECT_LABEL,
+  SEED_VOICE_AI,
+  TIER_LABEL,
+  llmOf,
+  voiceMinuteCost,
+  type Dialect,
+  type Gender,
+  type LibraryVoice,
+  type VoiceAiConfig,
+  type VoiceItem,
+  type VoiceLimits,
+} from '@/store/voiceAiData';
 
 /* ------------------------------------------------------------------ *
  * «الأرقام والاتصالات» — the admin side of the client numbers feature.
@@ -18,7 +33,7 @@ export type NumberType = 'local' | 'mobile' | 'tollfree';
 export type Cap = 'voice' | 'sms' | 'whatsapp';
 export type DocKey = 'cr' | 'address' | 'id';
 export type NumberStatus = 'active' | 'pending_docs' | 'in_review' | 'pending_payment' | 'suspended' | 'released';
-export type ChargeKind = 'rental' | 'call_in' | 'call_out' | 'sms_out';
+export type ChargeKind = 'rental' | 'call_in' | 'call_out' | 'sms_out' | 'ai_call';
 
 export const TYPE_LABEL: Record<NumberType, string> = { local: 'أرضي محلي', mobile: 'موبايل', tollfree: 'مجاني 800' };
 export const CAP_LABEL: Record<Cap, string> = { voice: 'مكالمات', sms: 'SMS', whatsapp: 'واتساب' };
@@ -31,13 +46,14 @@ export const STATUS_LABEL: Record<NumberStatus, string> = {
   suspended: 'موقوف',
   released: 'ملغي',
 };
-export const KIND_LABEL: Record<ChargeKind, string> = { rental: 'إيجار', call_in: 'مكالمة واردة', call_out: 'مكالمة صادرة', sms_out: 'رسالة SMS' };
+export const KIND_LABEL: Record<ChargeKind, string> = { rental: 'إيجار', call_in: 'مكالمة واردة', call_out: 'مكالمة صادرة', sms_out: 'رسالة SMS', ai_call: 'رد المساعد الصوتي' };
 
 export const PERMS = {
   view: 'numbers.admin.view',
   pricing: 'numbers.admin.pricing',
   control: 'numbers.admin.control',
   twilio: 'numbers.admin.twilio',
+  voice: 'numbers.admin.voice',
 } as const;
 
 /** the demo admin holds every permission; real checks come from the roles in «الموظفين والصلاحيات» */
@@ -55,7 +71,10 @@ export interface Offer {
   caps: Cap[];
 }
 
-export type MarginKey = 'rent' | 'call' | 'sms' | 'recording';
+/** the margins a country can override */
+export type CountryMarginKey = 'rent' | 'call' | 'sms' | 'recording';
+/** every default margin: the voice assistant has one price for all countries (ElevenLabs costs the same everywhere) */
+export type MarginKey = CountryMarginKey | 'voiceAi';
 
 /**
  * One row per country. Every Twilio price here is read-only (it comes from Twilio and moves with it);
@@ -79,7 +98,7 @@ export interface CountryPricing {
   /** Twilio's cost of a recorded minute */
   recordingTwilioPerMinUsd: number;
   /** a margin for this country only; null = the default margin of that item */
-  margins: Record<MarginKey, number | null>;
+  margins: Record<CountryMarginKey, number | null>;
 }
 
 export interface PricingConfig {
@@ -98,7 +117,7 @@ export function withMargin(cost: number, pct: number, decimals = 4): number {
 export const profitPct = (cost: number, price: number): number => (cost > 0 ? ((price - cost) / cost) * 100 : 0);
 
 /** the margin of one item in one country: the country's own, else the default */
-export const marginOf = (cfg: PricingConfig, c: CountryPricing, k: MarginKey): number => c.margins[k] ?? cfg.margins[k];
+export const marginOf = (cfg: PricingConfig, c: CountryPricing, k: CountryMarginKey): number => c.margins[k] ?? cfg.margins[k];
 export const rentMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'rent');
 export const callMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'call');
 export const smsMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'sms');
@@ -135,6 +154,14 @@ export function currentRent(cfg: PricingConfig, n: { country: string; type: Numb
   return { cost, pct, price: withMargin(cost, pct, 2) };
 }
 
+/**
+ * what the client pays for ONE assistant minute: (ElevenLabs cost + LLM cost) × (1 + the voice margin).
+ * The line (Twilio) and the recording are priced separately, as always.
+ */
+export function voiceMinutePrice(cfg: PricingConfig, v: Pick<VoiceAiConfig, 'elevenPerMinUsd' | 'llm'>): number {
+  return withMargin(voiceMinuteCost(v).total, cfg.margins.voiceAi);
+}
+
 const FLAG: Record<string, string> = { US: '🇺🇸', CA: '🇨🇦', GB: '🇬🇧', DE: '🇩🇪', AE: '🇦🇪', EG: '🇪🇬', SA: '🇸🇦', OM: '🇴🇲' };
 const off = (type: NumberType, twilioMonthlyUsd: number, caps: Cap[]): Offer => ({ type, twilioMonthlyUsd, caps });
 const country = (
@@ -153,7 +180,7 @@ const country = (
 
 /** placeholders: Twilio costs are chosen so the client prices land near the ones the client demo shows today */
 const SEED_PRICING: PricingConfig = {
-  margins: { rent: 30, call: 40, sms: 40, recording: 100 },
+  margins: { rent: 30, call: 40, sms: 40, recording: 100, voiceAi: 30 },
   recording: { retentionDays: 90 },
   countries: [
     country('US', 'الولايات المتحدة', '+1', [], { inbound: 0.0085, outbound: 0.0143, sms: 0.0086 }, [off('local', 1.15, ['voice', 'sms', 'whatsapp']), off('tollfree', 2.15, ['voice', 'sms'])]),
@@ -188,6 +215,8 @@ export interface ClientNumber {
   twilioMonthlyUsd: number;
   marginPct: number;
   record: boolean;
+  /** who answers the calls of this number: an employee, or the voice assistant (AI) */
+  answeredBy: 'agent' | 'ai';
   label: string;
   boughtAt: string;
   renewsAt: string | null;
@@ -206,10 +235,17 @@ export interface Charge {
   country: string;
   durationSec?: number;
   peer?: string;
+  /** the Twilio side: the line (and the recording) */
   twilioUsd: number;
+  /** what the client pays in total (line + assistant + recording) */
   clientUsd: number;
   recording?: { twilioUsd: number; clientUsd: number };
+  /** only for `ai_call`: the assistant's minutes, what ElevenLabs + the LLM cost, and what the client pays for them */
+  ai?: { minutes: number; providerUsd: number; clientUsd: number };
 }
+
+/** everything the charge costs Qhub: Twilio and, for an assistant call, ElevenLabs */
+export const chargeCost = (c: Charge): number => c.twilioUsd + (c.ai?.providerUsd ?? 0);
 
 export interface BalanceTx {
   id: string;
@@ -267,7 +303,10 @@ function rng(seed: number): () => number {
 
 const docs = (keys: DocKey[], status: DocItem['status'] = 'approved'): DocItem[] => keys.map((key) => ({ key, file: `${key}-document.pdf`, status }));
 
-const SEED_NUMBERS: Omit<ClientNumber, 'marginPct' | 'twilioMonthlyUsd' | 'caps'>[] = [
+/** the demo numbers whose calls the voice assistant answers */
+const AI_NUMBER_IDS = new Set(['num_1', 'num_3', 'num_4', 'num_6']);
+
+const SEED_NUMBERS: Omit<ClientNumber, 'marginPct' | 'twilioMonthlyUsd' | 'caps' | 'answeredBy'>[] = [
   { id: 'num_1', clientId: 'client_2', e164: '+14155550142', country: 'US', type: 'local', status: 'active', record: true, label: 'خط المبيعات — أمريكا', boughtAt: ago(70), renewsAt: ahead(20), docs: [] },
   { id: 'num_2', clientId: 'client_2', e164: '+447700900318', country: 'GB', type: 'mobile', status: 'active', record: false, label: 'الدعم — بريطانيا', boughtAt: ago(50), renewsAt: ahead(10), docs: docs(['address']) },
   { id: 'num_3', clientId: 'client_3', e164: '+971501234567', country: 'AE', type: 'mobile', status: 'active', record: true, label: 'مبيعات الإمارات', boughtAt: ago(95), renewsAt: ahead(5), docs: docs(['cr', 'address', 'id']) },
@@ -287,15 +326,17 @@ function buildNumbers(cfg: PricingConfig): ClientNumber[] {
   return SEED_NUMBERS.filter((n) => ids.has(n.clientId)).map((n) => {
     const c = cfg.countries.find((x) => x.code === n.country)!;
     const o = c.offers.find((x) => x.type === n.type)!;
-    return { ...n, caps: o.caps, twilioMonthlyUsd: o.twilioMonthlyUsd, marginPct: rentMargin(cfg, c) };
+    return { ...n, caps: o.caps, twilioMonthlyUsd: o.twilioMonthlyUsd, marginPct: rentMargin(cfg, c), answeredBy: AI_NUMBER_IDS.has(n.id) ? 'ai' : 'agent' };
   });
 }
 
 const PEERS = ['+12125550188', '+13105550123', '+447911123456', '+96891234567', '+971501112233', '+201005556677', '+4915198765432', '+966501234567'];
 const peerCountry = (p: string): string => (p.startsWith('+1') ? 'US' : p.startsWith('+44') ? 'GB' : p.startsWith('+49') ? 'DE' : p.startsWith('+971') ? 'AE' : p.startsWith('+20') ? 'EG' : p.startsWith('+966') ? 'SA' : p.startsWith('+968') ? 'OM' : '*');
 
-function buildCharges(cfg: PricingConfig, numbers: ClientNumber[]): Charge[] {
+function buildCharges(cfg: PricingConfig, numbers: ClientNumber[], voice: VoiceAiConfig): Charge[] {
   const out: Charge[] = [];
+  const assistantPerMin = voiceMinuteCost(voice).total;
+  const assistantClientPerMin = voiceMinutePrice(cfg, voice);
   numbers
     .filter((n) => n.status === 'active' || n.status === 'suspended')
     .forEach((n) => {
@@ -336,6 +377,29 @@ function buildCharges(cfg: PricingConfig, numbers: ClientNumber[]): Charge[] {
           });
         }
       }
+      // the calls the voice assistant answered this month: the line + the assistant (+ the recording)
+      if (n.answeredBy === 'ai' && n.status === 'active' && n.caps.includes('voice')) {
+        const ra = rng(hash(`${n.id}_ai`));
+        const elapsed = Math.max(1, new Date().getDate() - 0.5);
+        for (let i = 0; i < 2; i += 1) {
+          const at = new Date(Date.now() - ra() * elapsed * DAY).toISOString();
+          const peer = PEERS[Math.floor(ra() * PEERS.length)];
+          const sec = 60 + Math.floor(ra() * 330);
+          const mins = Math.max(1, Math.ceil(sec / 60));
+          const lineCost = mins * c.inboundTwilioPerMinUsd;
+          const lineClient = mins * withMargin(c.inboundTwilioPerMinUsd, callMargin(cfg, c));
+          const recTw = n.record ? mins * c.recordingTwilioPerMinUsd : 0;
+          const recClient = n.record ? mins * recordingClient(cfg, c) : 0;
+          const ai = { minutes: mins, providerUsd: mins * assistantPerMin, clientUsd: mins * assistantClientPerMin };
+          out.push({
+            id: `${n.id}_ai${i}`, at, clientId: n.clientId, numberId: n.id, kind: 'ai_call', country: n.country, peer, durationSec: sec,
+            twilioUsd: lineCost + recTw,
+            clientUsd: lineClient + ai.clientUsd + recClient,
+            recording: n.record ? { twilioUsd: recTw, clientUsd: recClient } : undefined,
+            ai,
+          });
+        }
+      }
     });
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -360,6 +424,29 @@ const SEED_TWILIO: TwilioConfig = {
 let seq = 100;
 const nid = (p: string): string => `${p}_${++seq}`;
 
+export interface VoiceResult {
+  ok: boolean;
+  message?: string;
+}
+
+export interface VoiceInput {
+  name: string;
+  gender: Gender;
+  dialect: Dialect;
+  sampleText: string;
+}
+
+/** the last visible voice of an ENABLED dialect can neither be hidden, removed nor moved to another dialect */
+export const isLastVisibleVoice = (voices: VoiceItem[], dialects: Record<Dialect, boolean>, v: VoiceItem): boolean =>
+  v.visible && dialects[v.dialect] && voices.filter((x) => x.dialect === v.dialect && x.visible).length === 1;
+export const lastVisibleVoiceMessage = (d: Dialect): string => `هذا آخر صوت ظاهر للهجة ${DIALECT_LABEL[d]} المفعّلة. أضف صوتًا آخر لها أو أوقف اللهجة أولًا.`;
+
+/** how many numbers (and clients) the voice assistant answers right now */
+export function voiceImpact(numbers: { clientId: string; status: NumberStatus; answeredBy: 'agent' | 'ai' }[]): { numbers: number; clients: number } {
+  const on = numbers.filter((n) => n.answeredBy === 'ai' && (n.status === 'active' || n.status === 'suspended'));
+  return { numbers: on.length, clients: new Set(on.map((n) => n.clientId)).size };
+}
+
 interface State {
   pricing: PricingConfig;
   numbers: ClientNumber[];
@@ -368,6 +455,26 @@ interface State {
   balanceTx: BalanceTx[];
   balanceSettings: BalanceSettings;
   twilio: TwilioConfig;
+  /** the voice assistant (AI): ElevenLabs account, voices, dialects, limits (see voiceAiData.ts for what the client portal reads) */
+  voiceAi: VoiceAiConfig;
+  /** clients whose assistant the admin stopped; they see «أوقفته الإدارة» and cannot turn it back on */
+  voiceStops: Record<string, { reason: string; at: string; by: string }>;
+
+  voiceUpdateKey: (key: string) => VoiceResult;
+  voiceTest: () => Promise<{ ok: boolean; ms: number; message: string }>;
+  voiceSetEnabled: (on: boolean) => void;
+  voiceSaveSettings: (next: { allowedPlans: PlanTier[]; limits: VoiceLimits; disclosure: string }) => VoiceResult;
+  voiceSetDialect: (d: Dialect, on: boolean) => VoiceResult;
+  voiceAddVoice: (lib: LibraryVoice, input: VoiceInput) => VoiceResult;
+  voiceUpdateVoice: (id: string, input: VoiceInput) => VoiceResult;
+  voiceSetVisible: (id: string, visible: boolean) => VoiceResult;
+  voiceRemove: (id: string) => VoiceResult;
+  voiceSetDefault: (id: string) => VoiceResult;
+  voiceSetLlm: (id: string) => void;
+  /** pulls the ElevenLabs cost per minute (simulated); returns how many prices changed */
+  voiceSyncCosts: () => number;
+  voiceStopClient: (clientId: string, reason: string) => void;
+  voiceResumeClient: (clientId: string) => void;
 
   savePricing: (next: PricingConfig) => string;
   syncTwilioPrices: () => number;
@@ -405,11 +512,24 @@ export const useNumbersAdminStore = create<State>((set, get) => {
 
   const numbers = buildNumbers(SEED_PRICING);
   const balances = Object.fromEntries(Object.entries(SEED_BALANCE_CLIENTS).filter(([id]) => numbers.some((n) => n.clientId === id)));
+  const voiceSeed = SEED_VOICE_AI(ago);
+
+  const vset = (fn: (v: VoiceAiConfig) => VoiceAiConfig): void => set((s) => ({ voiceAi: fn(s.voiceAi) }));
+  const visibleIn = (voices: VoiceItem[], d: Dialect): VoiceItem[] => voices.filter((v) => v.dialect === d && v.visible);
+  const voiceNameOk = (name: string, sample: string): string | null => {
+    if (name.trim().length < 2 || name.trim().length > 30) return 'الاسم الظاهر للعميل من 2 إلى 30 حرفًا';
+    if (sample.trim().length < 5 || sample.trim().length > 200) return 'عيّنة الترحيب من 5 إلى 200 حرف';
+    return null;
+  };
+  const lastVisible = isLastVisibleVoice;
+  const lastVisibleMsg = lastVisibleVoiceMessage;
 
   return {
     pricing: SEED_PRICING,
     numbers,
-    charges: buildCharges(SEED_PRICING, numbers),
+    charges: buildCharges(SEED_PRICING, numbers, voiceSeed),
+    voiceAi: voiceSeed,
+    voiceStops: {},
     balances,
     balanceTx: [
       { id: 'tx1', at: ago(41), clientId: 'client_2', kind: 'topup', usd: 25, note: 'شحن رصيد — Visa •••• 4242' },
@@ -435,8 +555,9 @@ export const useNumbersAdminStore = create<State>((set, get) => {
         recording: { retentionDays: days },
         countries: old.countries.map((c) => ({ ...c, margins: { ...(next.countries.find((x) => x.code === c.code)?.margins ?? c.margins) } })),
       };
-      const LABEL: Record<MarginKey, string> = { rent: 'الأرقام', call: 'الدقيقة', sms: 'الرسالة', recording: 'التسجيل' };
+      const LABEL: Record<MarginKey, string> = { rent: 'الأرقام', call: 'الدقيقة', sms: 'الرسالة', recording: 'التسجيل', voiceAi: 'المساعد الصوتي' };
       const keys = Object.keys(LABEL) as MarginKey[];
+      const countryKeys = keys.filter((k): k is CountryMarginKey => k !== 'voiceAi');
       const parts: string[] = [];
       keys.forEach((k) => {
         if (old.margins[k] !== merged.margins[k]) parts.push(`المكسب الافتراضي (${LABEL[k]}): ${old.margins[k]}% → ${merged.margins[k]}%`);
@@ -445,7 +566,7 @@ export const useNumbersAdminStore = create<State>((set, get) => {
       merged.countries.forEach((c) => {
         const o = old.countries.find((x) => x.code === c.code);
         if (!o) return;
-        keys.forEach((k) => {
+        countryKeys.forEach((k) => {
           if (o.margins[k] !== c.margins[k]) parts.push(`${c.nameAr}: مكسب ${LABEL[k]} ${o.margins[k] ?? 'الافتراضي'} → ${c.margins[k] ?? 'الافتراضي'}`);
         });
       });
@@ -537,6 +658,195 @@ export const useNumbersAdminStore = create<State>((set, get) => {
       set({ balanceSettings: { packs } });
       logActivity('numbers_balance_settings', { target: 'رصيد الاتصالات', details: `باقات الشحن: ${packs.map((p) => `$${p}`).join('، ')}` });
     },
+
+    /* ----------------------- voice assistant (AI) ----------------------- */
+
+    voiceUpdateKey: (key) => {
+      const k = key.trim();
+      if (!k) return { ok: true }; // empty keeps the old key
+      if (!k.startsWith('sk_') || k.length < 20) return { ok: false, message: 'مفتاح ElevenLabs يبدأ بـ sk_ وطوله 20 حرفًا على الأقل' };
+      vset((v) => ({ ...v, account: { ...v.account, keyLast4: k.slice(-4), connected: true, lastTest: null } }));
+      logActivity('numbers_voice_key_updated', { target: 'حساب ElevenLabs', details: 'تحديث API Key (بدون القيمة)' });
+      return { ok: true };
+    },
+    voiceTest: () =>
+      new Promise((resolve) => {
+        const ms = 260 + (hash('elevenlabs') % 320);
+        setTimeout(() => {
+          const acc = get().voiceAi.account;
+          const ok = acc.connected;
+          if (ok) vset((v) => ({ ...v, account: { ...v.account, lastTest: new Date().toISOString() } }));
+          logActivity('numbers_voice_tested', { target: 'حساب ElevenLabs', details: ok ? `نجح اختبار الاتصال (${ms}ms)` : 'فشل اختبار الاتصال' });
+          resolve({ ok, ms, message: ok ? `تم الاتصال، الخطة ${acc.planName}` : 'بيانات ElevenLabs غير صحيحة' });
+        }, 700);
+      }),
+    voiceSetEnabled: (on) => {
+      if (get().voiceAi.enabled === on) return;
+      vset((v) => ({ ...v, enabled: on }));
+      const hit = voiceImpact(get().numbers);
+      logActivity('numbers_voice_toggled', {
+        target: 'المساعد الصوتي',
+        details: on ? 'تشغيل الخدمة للعملاء' : `إيقاف الخدمة · ${hit.numbers} رقم عند ${hit.clients} عميل يرجع للموظف الاحتياطي`,
+      });
+    },
+    voiceSaveSettings: (next) => {
+      const v = get().voiceAi;
+      const l = next.limits;
+      if (next.allowedPlans.length === 0 || !next.allowedPlans.every((t) => t in TIER_LABEL)) return { ok: false, message: 'اختر باقة واحدة على الأقل' };
+      if (!Number.isInteger(l.maxConcurrent) || l.maxConcurrent < 1 || l.maxConcurrent > v.account.concurrentLimit) return { ok: false, message: `المكالمات المتزامنة لكل عميل من 1 إلى ${v.account.concurrentLimit} (حد خطة ElevenLabs)` };
+      if (!Number.isInteger(l.maxCallMinutes) || l.maxCallMinutes < 1 || l.maxCallMinutes > 60) return { ok: false, message: 'أقصى مدة للمكالمة من 1 إلى 60 دقيقة' };
+      if (!Number.isInteger(l.maxPromptChars) || l.maxPromptChars < 500 || l.maxPromptChars > 20000) return { ok: false, message: 'أقصى طول للتعليمات من 500 إلى 20000 حرف' };
+      const disclosure = next.disclosure.trim();
+      if (disclosure.length < 10 || disclosure.length > 300) return { ok: false, message: 'رسالة الإفصاح من 10 إلى 300 حرف' };
+      const parts: string[] = [];
+      const plans = [...next.allowedPlans].sort();
+      if (JSON.stringify([...v.allowedPlans].sort()) !== JSON.stringify(plans)) parts.push(`الباقات المسموحة: ${plans.map((t) => TIER_LABEL[t]).join('، ')}`);
+      if (v.limits.maxConcurrent !== l.maxConcurrent) parts.push(`المكالمات المتزامنة ${v.limits.maxConcurrent} → ${l.maxConcurrent}`);
+      if (v.limits.maxCallMinutes !== l.maxCallMinutes) parts.push(`أقصى مدة ${v.limits.maxCallMinutes} → ${l.maxCallMinutes} دقيقة`);
+      if (v.limits.maxPromptChars !== l.maxPromptChars) parts.push(`أقصى طول للتعليمات ${v.limits.maxPromptChars} → ${l.maxPromptChars} حرفًا`);
+      if (v.disclosure !== disclosure) parts.push('تعديل رسالة الإفصاح');
+      if (parts.length === 0) return { ok: true };
+      vset((x) => ({ ...x, allowedPlans: plans, limits: { ...l }, disclosure }));
+      logActivity('numbers_voice_settings_updated', { target: 'المساعد الصوتي', details: parts.join(' · ') });
+      return { ok: true };
+    },
+    voiceSetDialect: (d, on) => {
+      const v = get().voiceAi;
+      if (v.dialects[d] === on) return { ok: true };
+      if (on) {
+        const vis = visibleIn(v.voices, d);
+        if (vis.length === 0) return { ok: false, message: `لا يوجد صوت ظاهر للهجة ${DIALECT_LABEL[d]}. أضف صوتًا لها أولًا.` };
+        vset((x) => ({
+          ...x,
+          dialects: { ...x.dialects, [d]: true },
+          voices: vis.some((s) => s.isDefault) ? x.voices : x.voices.map((s) => (s.id === vis[0].id ? { ...s, isDefault: true } : s)),
+        }));
+      } else {
+        vset((x) => ({ ...x, dialects: { ...x.dialects, [d]: false } }));
+      }
+      logActivity('numbers_voice_dialect_toggled', { target: `لهجة ${DIALECT_LABEL[d]}`, details: on ? 'تفعيل اللهجة للعملاء' : 'إيقاف اللهجة، لن تظهر للعملاء' });
+      return { ok: true };
+    },
+    voiceAddVoice: (lib, input) => {
+      const v = get().voiceAi;
+      const bad = voiceNameOk(input.name, input.sampleText);
+      if (bad) return { ok: false, message: bad };
+      if (v.voices.some((x) => x.voiceId === lib.voiceId)) return { ok: false, message: 'هذا الصوت مضاف بالفعل' };
+      const hasDefault = visibleIn(v.voices, input.dialect).some((x) => x.isDefault);
+      const item: VoiceItem = { id: nid('vc'), name: input.name.trim(), gender: input.gender, dialect: input.dialect, voiceId: lib.voiceId, sampleText: input.sampleText.trim(), visible: true, isDefault: !hasDefault, clients: 0 };
+      vset((x) => ({ ...x, voices: [...x.voices, item] }));
+      logActivity('numbers_voice_voice_changed', { target: `صوت «${item.name}»`, details: `إضافة صوت (${DIALECT_LABEL[item.dialect]}، ${item.gender === 'female' ? 'أنثى' : 'ذكر'})${item.isDefault ? ' وهو الافتراضي للهجته' : ''}` });
+      return { ok: true };
+    },
+    voiceUpdateVoice: (id, input) => {
+      const v = get().voiceAi;
+      const cur = v.voices.find((x) => x.id === id);
+      if (!cur) return { ok: false, message: 'الصوت غير موجود' };
+      const bad = voiceNameOk(input.name, input.sampleText);
+      if (bad) return { ok: false, message: bad };
+      const moving = cur.dialect !== input.dialect;
+      if (moving && lastVisible(v.voices, v.dialects, cur)) return { ok: false, message: lastVisibleMsg(cur.dialect) };
+      const parts: string[] = [];
+      if (cur.name !== input.name.trim()) parts.push(`الاسم «${cur.name}» → «${input.name.trim()}»`);
+      if (cur.gender !== input.gender) parts.push('تغيير النوع');
+      if (moving) parts.push(`اللهجة ${DIALECT_LABEL[cur.dialect]} → ${DIALECT_LABEL[input.dialect]}`);
+      if (cur.sampleText !== input.sampleText.trim()) parts.push('تعديل عيّنة الترحيب');
+      if (parts.length === 0) return { ok: true };
+      vset((x) => {
+        let voices = x.voices.map((s) => (s.id === id ? { ...s, name: input.name.trim(), gender: input.gender, dialect: input.dialect, sampleText: input.sampleText.trim(), isDefault: moving ? false : s.isDefault } : s));
+        if (moving) {
+          // the old dialect keeps a default, and the new one gets one only if it had none
+          const oldVis = visibleIn(voices, cur.dialect);
+          if (cur.isDefault && oldVis.length > 0 && !oldVis.some((s) => s.isDefault)) voices = voices.map((s) => (s.id === oldVis[0].id ? { ...s, isDefault: true } : s));
+          const newVis = visibleIn(voices, input.dialect);
+          if (cur.visible && !newVis.some((s) => s.isDefault)) voices = voices.map((s) => (s.id === id ? { ...s, isDefault: true } : s));
+        }
+        return { ...x, voices };
+      });
+      logActivity('numbers_voice_voice_changed', { target: `صوت «${input.name.trim()}»`, details: `تعديل الصوت · ${parts.join(' · ')}` });
+      return { ok: true };
+    },
+    voiceSetVisible: (id, visible) => {
+      const v = get().voiceAi;
+      const cur = v.voices.find((x) => x.id === id);
+      if (!cur) return { ok: false, message: 'الصوت غير موجود' };
+      if (cur.visible === visible) return { ok: true };
+      if (!visible && lastVisible(v.voices, v.dialects, cur)) return { ok: false, message: lastVisibleMsg(cur.dialect) };
+      const moved = cur.clients;
+      vset((x) => {
+        let voices = x.voices.map((s) => (s.id === id ? { ...s, visible, isDefault: visible ? s.isDefault : false } : s));
+        const vis = visibleIn(voices, cur.dialect);
+        if (!visible) {
+          // the default moves to another visible voice, and the clients of the hidden voice follow the default
+          if (cur.isDefault && vis.length > 0) voices = voices.map((s) => (s.id === vis[0].id ? { ...s, isDefault: true } : s));
+          const target = visibleIn(voices, cur.dialect).find((s) => s.isDefault);
+          if (target && moved > 0) voices = voices.map((s) => (s.id === target.id ? { ...s, clients: s.clients + moved } : s.id === id ? { ...s, clients: 0 } : s));
+        } else if (!vis.some((s) => s.isDefault)) {
+          voices = voices.map((s) => (s.id === id ? { ...s, isDefault: true } : s));
+        }
+        return { ...x, voices };
+      });
+      logActivity('numbers_voice_voice_changed', { target: `صوت «${cur.name}»`, details: visible ? 'إظهار الصوت للعملاء' : `إخفاء الصوت عن العملاء${moved > 0 ? ` · ${moved} عميل تحوّلوا إلى الصوت الافتراضي للهجة` : ''}` });
+      return { ok: true };
+    },
+    voiceRemove: (id) => {
+      const v = get().voiceAi;
+      const cur = v.voices.find((x) => x.id === id);
+      if (!cur) return { ok: false, message: 'الصوت غير موجود' };
+      if (lastVisible(v.voices, v.dialects, cur)) return { ok: false, message: lastVisibleMsg(cur.dialect) };
+      const moved = cur.clients;
+      vset((x) => {
+        let voices = x.voices.filter((s) => s.id !== id);
+        const vis = visibleIn(voices, cur.dialect);
+        if (cur.isDefault && vis.length > 0 && !vis.some((s) => s.isDefault)) voices = voices.map((s) => (s.id === vis[0].id ? { ...s, isDefault: true } : s));
+        const target = visibleIn(voices, cur.dialect).find((s) => s.isDefault);
+        if (target && moved > 0) voices = voices.map((s) => (s.id === target.id ? { ...s, clients: s.clients + moved } : s));
+        return { ...x, voices };
+      });
+      logActivity('numbers_voice_voice_changed', { target: `صوت «${cur.name}»`, details: `إزالة الصوت${moved > 0 ? ` · ${moved} عميل تحوّلوا إلى الصوت الافتراضي للهجة` : ''}` });
+      return { ok: true };
+    },
+    voiceSetDefault: (id) => {
+      const v = get().voiceAi;
+      const cur = v.voices.find((x) => x.id === id);
+      if (!cur) return { ok: false, message: 'الصوت غير موجود' };
+      if (!cur.visible) return { ok: false, message: 'الصوت مخفي. أظهره أولًا ثم اجعله الافتراضي' };
+      if (cur.isDefault) return { ok: true };
+      vset((x) => ({ ...x, voices: x.voices.map((s) => (s.dialect === cur.dialect ? { ...s, isDefault: s.id === id } : s)) }));
+      logActivity('numbers_voice_voice_changed', { target: `صوت «${cur.name}»`, details: `اعتماده الصوت الافتراضي للهجة ${DIALECT_LABEL[cur.dialect]}` });
+      return { ok: true };
+    },
+    voiceSetLlm: (id) => {
+      const v = get().voiceAi;
+      if (v.llm === id || !llmOf(id) || llmOf(id).id !== id) return;
+      const o = llmOf(id);
+      vset((x) => ({ ...x, llm: id }));
+      logActivity('numbers_voice_llm_changed', { target: 'نموذج المساعد الصوتي', details: `تغيير النموذج إلى ${o.label} (تكلفة تقريبية $${o.costPerMinUsd}/دقيقة) · يطبَّق على المكالمات الجديدة فقط` });
+    },
+    voiceSyncCosts: () => {
+      const v = get().voiceAi;
+      const r = rng(hash(`eleven${Math.floor(Date.now() / DAY)}`));
+      let next = Math.round(v.elevenPerMinUsd * (1 + (r() - 0.5) * 0.06) * 10000) / 10000;
+      if (next === v.elevenPerMinUsd) next = Math.round((next + 0.001) * 10000) / 10000;
+      vset((x) => ({ ...x, elevenPerMinUsd: next, account: { ...x.account, lastCostSync: new Date().toISOString() } }));
+      logActivity('numbers_voice_synced', { target: 'أسعار ElevenLabs', details: `تحديث تكلفة دقيقة المساعد $${v.elevenPerMinUsd} → $${next}، ولم تتغيّر نسبة المكسب` });
+      return 1;
+    },
+    voiceStopClient: (clientId, reason) => {
+      const why = reason.trim();
+      if (!why || get().voiceStops[clientId]) return;
+      set((s) => ({ voiceStops: { ...s.voiceStops, [clientId]: { reason: why, at: new Date().toISOString(), by: actor() } } }));
+      logActivity('numbers_voice_client_stopped', { clientId, target: clientName(clientId), details: `إيقاف المساعد الصوتي لهذا العميل، وأرقامه ترن عند الموظف الاحتياطي · السبب: ${why}` });
+    },
+    voiceResumeClient: (clientId) => {
+      if (!get().voiceStops[clientId]) return;
+      set((s) => {
+        const { [clientId]: _drop, ...rest } = s.voiceStops;
+        void _drop;
+        return { voiceStops: rest };
+      });
+      logActivity('numbers_voice_client_resumed', { clientId, target: clientName(clientId), details: 'إعادة تفعيل المساعد الصوتي لهذا العميل' });
+    },
   };
 });
 
@@ -550,7 +860,7 @@ export function monthTotals(charges: Charge[], from: number, to: number): { reve
   return charges.filter((c) => {
     const t = new Date(c.at).getTime();
     return t >= from && t < to;
-  }).reduce((a, c) => ({ revenue: a.revenue + c.clientUsd, cost: a.cost + c.twilioUsd }), { revenue: 0, cost: 0 });
+  }).reduce((a, c) => ({ revenue: a.revenue + c.clientUsd, cost: a.cost + chargeCost(c) }), { revenue: 0, cost: 0 });
 }
 
 export function validMarginInput(v: string): boolean {

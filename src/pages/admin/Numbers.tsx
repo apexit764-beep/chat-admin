@@ -1,5 +1,5 @@
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
-import { BarChart3, Banknote, ClipboardCheck, Hash, PhoneCall, Settings, Wallet } from 'lucide-react';
+import { BarChart3, Banknote, Bot, ClipboardCheck, Hash, PhoneCall, Settings, Wallet } from 'lucide-react';
 import { PERMS, useCan, useNumbersAdminStore } from '@/store/useNumbersAdminStore';
 import { cn } from '@/lib/utils';
 import { BalancesTab } from '@/components/admin/numbers/BalancesTab';
@@ -9,6 +9,7 @@ import { ReportsTab } from '@/components/admin/numbers/ReportsTab';
 import { ReviewTab } from '@/components/admin/numbers/ReviewTab';
 import { TwilioTab } from '@/components/admin/numbers/TwilioTab';
 import { UsageTab } from '@/components/admin/numbers/UsageTab';
+import { VoiceAiTab } from '@/components/admin/numbers/VoiceAiTab';
 
 const TABS = [
   { key: 'pricing', path: '/numbers', label: 'الأسعار والمكسب', icon: Banknote },
@@ -18,6 +19,7 @@ const TABS = [
   { key: 'balances', path: '/numbers/balances', label: 'الأرصدة', icon: Wallet },
   { key: 'reports', path: '/numbers/reports', label: 'التقارير', icon: BarChart3 },
   { key: 'twilio', path: '/numbers/twilio', label: 'إعدادات Twilio', icon: Settings },
+  { key: 'voice-ai', path: '/numbers/voice-ai', label: 'المساعد الصوتي', icon: Bot },
 ] as const;
 
 const DESC: Record<string, string> = {
@@ -28,6 +30,7 @@ const DESC: Record<string, string> = {
   balances: 'رصيد الاتصالات لكل عميل وإعدادات الشحن والرصيد المجاني',
   reports: 'الإيراد والتكلفة والربح حسب الشهر والدولة والعميل',
   twilio: 'حساب Twilio وروابط الـ Webhook. الإدارة فقط، بدون اتصال أو إرسال',
+  'voice-ai': 'ربط حساب ElevenLabs، والأصوات واللهجات المتاحة للعملاء، وسعر الدقيقة، وحدود الاستخدام',
 };
 
 /** «الأرقام والاتصالات»: the admin side of the client numbers feature (management only, no calling) */
@@ -68,6 +71,7 @@ export default function Numbers(): JSX.Element {
       {current === 'balances' && <BalancesTab />}
       {current === 'reports' && <ReportsTab />}
       {current === 'twilio' && <TwilioTab />}
+      {current === 'voice-ai' && <VoiceAiTab />}
     </div>
   );
 }

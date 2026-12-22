@@ -16,6 +16,8 @@ import {
   Filter,
   AlertTriangle,
   MessageSquare,
+  Bot,
+  Mic,
 } from 'lucide-react';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { useAdminStore } from '@/store/useAdminStore';
@@ -95,6 +97,16 @@ const actionMeta: Record<ActivityAction, { label: string; icon: React.ElementTyp
   numbers_gift_credit: { label: 'رصيد اتصالات مجاني', icon: CreditCard, color: 'text-violet-500 bg-violet-500/10' },
   numbers_balance_settings: { label: 'إعدادات رصيد الاتصالات', icon: Settings, color: 'text-slate-500 bg-slate-500/10' },
   numbers_twilio_updated: { label: 'إعدادات Twilio', icon: Settings, color: 'text-slate-500 bg-slate-500/10' },
+  numbers_voice_key_updated: { label: 'مفتاح ElevenLabs', icon: Shield, color: 'text-amber-500 bg-amber-500/10' },
+  numbers_voice_tested: { label: 'اختبار اتصال ElevenLabs', icon: Bot, color: 'text-sky-500 bg-sky-500/10' },
+  numbers_voice_toggled: { label: 'تشغيل/إيقاف المساعد الصوتي', icon: Bot, color: 'text-red-500 bg-red-500/10' },
+  numbers_voice_settings_updated: { label: 'إعدادات المساعد الصوتي', icon: Settings, color: 'text-slate-500 bg-slate-500/10' },
+  numbers_voice_voice_changed: { label: 'أصوات المساعد الصوتي', icon: Mic, color: 'text-violet-500 bg-violet-500/10' },
+  numbers_voice_dialect_toggled: { label: 'لهجات المساعد الصوتي', icon: Mic, color: 'text-violet-500 bg-violet-500/10' },
+  numbers_voice_llm_changed: { label: 'نموذج المساعد الصوتي', icon: Bot, color: 'text-emerald-500 bg-emerald-500/10' },
+  numbers_voice_synced: { label: 'تحديث أسعار ElevenLabs', icon: CreditCard, color: 'text-emerald-500 bg-emerald-500/10' },
+  numbers_voice_client_stopped: { label: 'إيقاف المساعد لعميل', icon: Shield, color: 'text-red-500 bg-red-500/10' },
+  numbers_voice_client_resumed: { label: 'إعادة تفعيل المساعد لعميل', icon: UserCheck, color: 'text-green-500 bg-green-500/10' },
 };
 
 type ActionFilter = 'all' | 'clients' | 'billing' | 'admin' | 'vendors' | 'referrals' | 'datasources' | 'numbers' | 'settings';
@@ -107,7 +119,7 @@ const filterGroups: Record<ActionFilter, { label: string; actions: ActivityActio
   vendors: { label: 'المسوقون بالعمولة', actions: ['vendor_created', 'vendor_updated', 'vendor_frozen', 'vendor_unfrozen', 'vendor_invite_resent', 'vendor_commission_recorded', 'vendor_commission_cancelled', 'vendor_payout_rejected', 'vendor_payout_transferred', 'vendor_settings_updated', 'vendor_profile_changed'] },
   referrals: { label: 'المروّجون', actions: ['referral_settings_updated', 'referral_program_toggled'] },
   datasources: { label: 'مصادر البيانات', actions: ['datasource_killed', 'datasource_platform_updated', 'datasource_security_updated'] },
-  numbers: { label: 'الأرقام والاتصالات', actions: ['numbers_pricing_updated', 'numbers_prices_synced', 'numbers_docs_synced', 'numbers_suspended', 'numbers_reactivated', 'numbers_released', 'numbers_gift_credit', 'numbers_balance_settings', 'numbers_twilio_updated'] },
+  numbers: { label: 'الأرقام والاتصالات', actions: ['numbers_pricing_updated', 'numbers_prices_synced', 'numbers_docs_synced', 'numbers_suspended', 'numbers_reactivated', 'numbers_released', 'numbers_gift_credit', 'numbers_balance_settings', 'numbers_twilio_updated', 'numbers_voice_key_updated', 'numbers_voice_tested', 'numbers_voice_toggled', 'numbers_voice_settings_updated', 'numbers_voice_voice_changed', 'numbers_voice_dialect_toggled', 'numbers_voice_llm_changed', 'numbers_voice_synced', 'numbers_voice_client_stopped', 'numbers_voice_client_resumed'] },
   settings: { label: 'الإعدادات', actions: ['settings_updated', 'paymob_updated'] },
 };
 

@@ -31,6 +31,7 @@ import {
   ClipboardCheck,
   Wallet,
   Hash,
+  Bot,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -112,6 +113,7 @@ const navGroups: NavGroup[] = [
           { to: '/numbers/balances', label: 'الأرصدة', icon: Wallet },
           { to: '/numbers/reports', label: 'التقارير', icon: BarChart3 },
           { to: '/numbers/twilio', label: 'إعدادات Twilio', icon: Settings },
+          { to: '/numbers/voice-ai', label: 'المساعد الصوتي', icon: Bot },
         ],
       },
     ],

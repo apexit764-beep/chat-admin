@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Eye, ExternalLink } from 'lucide-react';
 import { DataTable, Drawer, type Column } from '@components/ui';
 import { useAdminStore } from '@/store/useAdminStore';
-import { isLowBalance, minutePrice, useNumbersAdminStore, usd, usd4 } from '@/store/useNumbersAdminStore';
+import { chargeCost, isLowBalance, minutePrice, useNumbersAdminStore, usd, usd4 } from '@/store/useNumbersAdminStore';
 import { avatarColor } from '@/utils/format';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +23,9 @@ interface Row {
   balance: number;
   /** the price of one call minute on the client's active numbers */
   minute: number;
+  /** numbers the voice assistant answers (live), and whether the admin stopped it for this client */
+  ai: number;
+  aiStopped: boolean;
   spend: number;
   profit: number;
 }
@@ -35,6 +38,7 @@ export function ClientsTab(): JSX.Element {
   const charges = useNumbersAdminStore((s) => s.charges);
   const balances = useNumbersAdminStore((s) => s.balances);
   const pricing = useNumbersAdminStore((s) => s.pricing);
+  const voiceStops = useNumbersAdminStore((s) => s.voiceStops);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const rows = useMemo<Row[]>(() => {
@@ -57,11 +61,13 @@ export function ClientsTab(): JSX.Element {
         waiting: mine.filter((n) => n.status === 'in_review' || n.status === 'pending_docs' || n.status === 'pending_payment').length,
         balance: balances[id] ?? 0,
         minute: minutePrice(pricing, numbers, id),
+        ai: mine.filter((n) => n.answeredBy === 'ai' && (n.status === 'active' || n.status === 'suspended')).length,
+        aiStopped: !!voiceStops[id],
         spend: month.reduce((a, x) => a + x.clientUsd, 0),
-        profit: month.reduce((a, x) => a + x.clientUsd - x.twilioUsd, 0),
+        profit: month.reduce((a, x) => a + x.clientUsd - chargeCost(x), 0),
       }];
     });
-  }, [clients, plans, numbers, charges, balances, pricing]);
+  }, [clients, plans, numbers, charges, balances, pricing, voiceStops]);
 
   const columns: Column<Row>[] = [
     {
@@ -90,6 +96,17 @@ export function ClientsTab(): JSX.Element {
           {r.suspended > 0 && <Badge variant="destructive">{r.suspended} موقوف</Badge>}
         </div>
       ),
+    },
+    {
+      key: 'voice', header: 'المساعد الصوتي', accessor: (r) => (r.aiStopped ? -1 : r.ai),
+      cell: (r) =>
+        r.aiStopped ? (
+          <Badge variant="destructive">أوقفته الإدارة</Badge>
+        ) : r.ai > 0 ? (
+          <Badge variant="default">مفعّل على {r.ai} رقم</Badge>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
     },
     {
       key: 'balance', header: 'رصيد الاتصالات', accessor: (r) => r.balance,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Globe2, Percent, RefreshCw, Save } from 'lucide-react';
+import { Bot, Globe2, Percent, RefreshCw, Save } from 'lucide-react';
 import { useConfirm } from '@components/ui';
 import { useUIStore } from '@/store/useUIStore';
 import {
@@ -14,14 +14,18 @@ import {
   usd4,
   useCan,
   useNumbersAdminStore,
+  voiceMinutePrice,
   withMargin,
+  type CountryMarginKey,
   type CountryPricing,
   type MarginKey,
   type PricingConfig,
 } from '@/store/useNumbersAdminStore';
+import { llmOf, voiceMinuteCost } from '@/store/voiceAiData';
 import { timeAgo } from '@/utils/format';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { FieldHint } from '@/components/ui/field-hint';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { NumField } from './shared';
@@ -36,22 +40,24 @@ function validate(c: PricingConfig): string | null {
   return null;
 }
 
-const DEFAULT_LABEL: Record<MarginKey, string> = { rent: 'الأرقام (الإيجار)', call: 'الدقيقة', sms: 'الرسالة (SMS)', recording: 'تسجيل المكالمات' };
+const DEFAULT_LABEL: Record<MarginKey, string> = { rent: 'الأرقام (الإيجار)', call: 'الدقيقة', sms: 'الرسالة (SMS)', recording: 'تسجيل المكالمات', voiceAi: 'المساعد الصوتي (AI)' };
+/** the defaults a country can override; the voice assistant has its own card (one price for every country) */
+const COUNTRY_KEYS: CountryMarginKey[] = ['rent', 'call', 'sms', 'recording'];
 
-/** one priced line: the client's price (Twilio's cost + the margin) and, in grey, what Twilio charges */
-function Line({ label, cost, price, digits = 4 }: { label?: string; cost: number; price: number; digits?: 2 | 4 }): JSX.Element {
+/** one priced line: the client's price (cost + the margin) and, in grey, what the provider charges */
+function Line({ label, cost, price, digits = 4, provider = 'Twilio' }: { label?: string; cost: number; price: number; digits?: 2 | 4; provider?: string }): JSX.Element {
   const f = digits === 2 ? usd : usd4;
   return (
     <div className="flex items-baseline justify-between gap-3 text-sm">
       <span className="text-xs text-muted-foreground">{label}</span>
       <span dir="ltr" className="whitespace-nowrap">
-        <b>{f(price)}</b> <span className="text-[11px] text-muted-foreground">Twilio {f(cost)}</span>
+        <b>{f(price)}</b> <span className="text-[11px] text-muted-foreground">{provider} {f(cost)}</span>
       </span>
     </div>
   );
 }
 
-function Margin({ cfg, c, k, canEdit, onChange }: { cfg: PricingConfig; c: CountryPricing; k: MarginKey; canEdit: boolean; onChange: (v: number | null) => void }): JSX.Element {
+function Margin({ cfg, c, k, canEdit, onChange }: { cfg: PricingConfig; c: CountryPricing; k: CountryMarginKey; canEdit: boolean; onChange: (v: number | null) => void }): JSX.Element {
   return (
     <div className="mt-2 flex items-center gap-2">
       <span className="text-[11px] text-muted-foreground">المكسب</span>
@@ -70,6 +76,9 @@ export function PricingTab(): JSX.Element {
   const can = useCan();
   const canEdit = can(PERMS.pricing);
   const canSync = can(PERMS.twilio);
+  const canVoice = can(PERMS.voice);
+  const voice = useNumbersAdminStore((s) => s.voiceAi);
+  const syncVoice = useNumbersAdminStore((s) => s.voiceSyncCosts);
 
   const [draft, setDraft] = useState<PricingConfig>(() => clone(stored));
   const [seen, setSeen] = useState(stored);
@@ -86,7 +95,7 @@ export function PricingTab(): JSX.Element {
       fn(n);
       return n;
     });
-  const patchMargin = (code: string, k: MarginKey, v: number | null): void => patch((d) => { d.countries.find((c) => c.code === code)!.margins[k] = v; });
+  const patchMargin = (code: string, k: CountryMarginKey, v: number | null): void => patch((d) => { d.countries.find((c) => c.code === code)!.margins[k] = v; });
 
   const onSave = (): void => {
     const err = validate(draft);
@@ -108,6 +117,19 @@ export function PricingTab(): JSX.Element {
   };
 
   const cfg = draft;
+  const vCost = voiceMinuteCost(voice);
+  const vPrice = voiceMinutePrice(cfg, voice);
+  const onSyncVoice = async (): Promise<void> => {
+    const ok = await confirm({
+      title: 'مزامنة من ElevenLabs؟',
+      message: 'يجلب أحدث تكلفة لدقيقة المساعد الصوتي من ElevenLabs، ولا يغيّر نسبة المكسب.',
+      confirmText: 'مزامنة',
+      variant: 'info',
+    });
+    if (!ok) return;
+    syncVoice();
+    showToast('تم تحديث تكلفة ElevenLabs');
+  };
 
   return (
     <div className="space-y-4">
@@ -134,7 +156,7 @@ export function PricingTab(): JSX.Element {
           <p className="text-xs text-muted-foreground">تُطبَّق على كل الدول. لتخصيص نسبة لدولة واحدة اكتبها في خانة الدولة في الجدول، والفارغ يعني الافتراضية.</p>
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-5">
-          {(Object.keys(DEFAULT_LABEL) as MarginKey[]).map((k) => (
+          {COUNTRY_KEYS.map((k) => (
             <div key={k} className="space-y-1.5">
               <Label>{DEFAULT_LABEL[k]}</Label>
               <NumField value={cfg.margins[k]} suffix="%" className="w-32" disabled={!canEdit} onChange={(v) => patch((d) => { d.margins[k] = v ?? 0; })} />
@@ -144,6 +166,41 @@ export function PricingTab(): JSX.Element {
             <Label>مدة حفظ التسجيل (يوم)</Label>
             <NumField value={cfg.recording.retentionDays} className="w-32" disabled={!canEdit} onChange={(v) => patch((d) => { d.recording.retentionDays = v ?? 0; })} />
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base"><Bot className="h-4 w-4 text-primary" />سعر دقيقة المساعد الصوتي</CardTitle>
+              <p className="mt-1 text-xs text-muted-foreground">سعر واحد لكل الدول، لأن تكلفة ElevenLabs واحدة. تُضاف على دقيقة الخط (Twilio) والتسجيل.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">آخر مزامنة: {voice.account.lastCostSync ? timeAgo(voice.account.lastCostSync) : 'لم تتم'}</span>
+              <Button variant="outline" size="sm" className="h-9 gap-1.5" disabled={!canVoice} onClick={onSyncVoice}>
+                <RefreshCw className="h-4 w-4" />
+                مزامنة من ElevenLabs
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-[1fr_auto]">
+            <div className="space-y-1.5 rounded-lg border p-3 text-sm">
+              <div className="flex items-center justify-between gap-6"><span className="text-muted-foreground">تكلفة ElevenLabs للدقيقة</span><b dir="ltr">{usd4(vCost.eleven)}</b></div>
+              <div className="flex items-center justify-between gap-6"><span className="text-muted-foreground">تكلفة LLM للدقيقة <span className="text-[11px]">({llmOf(voice.llm).label})</span></span><b dir="ltr">{usd4(vCost.llm)}</b></div>
+              <div className="flex items-center justify-between gap-6 border-t pt-1.5"><span className="font-medium">إجمالي التكلفة</span><b dir="ltr">{usd4(vCost.total)}</b></div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>نسبة المكسب</Label>
+              <NumField value={cfg.margins.voiceAi} suffix="%" className="w-32" disabled={!canEdit} onChange={(v) => patch((d) => { d.margins.voiceAi = v ?? 0; })} />
+            </div>
+          </div>
+          <div className="rounded-lg border bg-muted/30 px-4 py-3">
+            <Line label="سعر العميل للدقيقة" cost={vCost.total} price={vPrice} provider="ElevenLabs" />
+          </div>
+          <FieldHint>دقيقة الخط (Twilio) والتسجيل يُحسبان منفصلين كالعادة. العميل يرى: المكالمة + المساعد الصوتي + التسجيل.</FieldHint>
         </CardContent>
       </Card>
 
