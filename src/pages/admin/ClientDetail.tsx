@@ -48,6 +48,7 @@ import { ReferralTab } from '@/components/admin/referrals/ReferralTab';
 import { ClientDevelopersTab } from '@/components/admin/ClientDevelopersTab';
 import { ClientDataSourcesTab } from '@/components/admin/datasources/ClientDataSourcesTab';
 import { ClientNumbersTab } from '@/components/admin/numbers/ClientNumbersTab';
+import { ClientAIAgentsSection } from '@/components/admin/aiagents/ClientAIAgentsSection';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -699,12 +700,13 @@ export default function ClientDetail(): JSX.Element {
           </TabsContent>
 
           {/* Team Tab */}
-          <TabsContent value="team" className="mt-5">
+          <TabsContent value="team" className="mt-5 space-y-5">
             <div className="rounded-xl border bg-card p-8 text-center">
               <Users className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
               <p className="text-muted-foreground">لا يوجد موظفين مسجلين لهذا العميل</p>
               <p className="text-xs text-muted-foreground mt-1">بيانات الفريق ستظهر هنا عند تسجيل الموظفين من لوحة العميل</p>
             </div>
+            <ClientAIAgentsSection clientId={client.id} />
           </TabsContent>
 
           {/* Channels Tab */}

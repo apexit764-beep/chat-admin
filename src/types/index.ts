@@ -189,6 +189,8 @@ export interface PlanLimits {
   accounts: number;
   /** agents, not counting the owner */
   agents: number;
+  /** AI employees («الموظفون الأذكياء») the client may keep on its team; 0 = the plan does not include them, -1 = unlimited */
+  aiAgents: number;
   contacts: number;
   departments: number;
   whatsappCampaigns: number;

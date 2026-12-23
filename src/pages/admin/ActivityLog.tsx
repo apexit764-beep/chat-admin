@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Bot,
   Mic,
+  Eye,
 } from 'lucide-react';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { useAdminStore } from '@/store/useAdminStore';
@@ -107,9 +108,17 @@ const actionMeta: Record<ActivityAction, { label: string; icon: React.ElementTyp
   numbers_voice_synced: { label: 'تحديث أسعار ElevenLabs', icon: CreditCard, color: 'text-emerald-500 bg-emerald-500/10' },
   numbers_voice_client_stopped: { label: 'إيقاف المساعد لعميل', icon: Shield, color: 'text-red-500 bg-red-500/10' },
   numbers_voice_client_resumed: { label: 'إعادة تفعيل المساعد لعميل', icon: UserCheck, color: 'text-green-500 bg-green-500/10' },
+  ai_agents_plan_limit_changed: { label: 'حد الموظفين الأذكياء في باقة', icon: Package, color: 'text-violet-500 bg-violet-500/10' },
+  ai_agents_service_toggled: { label: 'تشغيل/إيقاف الموظفين الأذكياء', icon: Bot, color: 'text-blue-500 bg-blue-500/10' },
+  ai_agents_limits_changed: { label: 'حدود الموظفين الأذكياء', icon: Bot, color: 'text-blue-500 bg-blue-500/10' },
+  ai_agents_actions_changed: { label: 'أفعال الموظفين الأذكياء', icon: Bot, color: 'text-blue-500 bg-blue-500/10' },
+  ai_agents_policy_changed: { label: 'سياسة أمان الموظفين الأذكياء', icon: Shield, color: 'text-amber-500 bg-amber-500/10' },
+  ai_agents_suspended: { label: 'إيقاف موظف ذكي', icon: Shield, color: 'text-red-500 bg-red-500/10' },
+  ai_agents_resumed: { label: 'إعادة تفعيل موظف ذكي', icon: UserCheck, color: 'text-green-500 bg-green-500/10' },
+  ai_agents_settings_viewed: { label: 'عرض إعدادات موظف ذكي', icon: Eye, color: 'text-slate-500 bg-slate-500/10' },
 };
 
-type ActionFilter = 'all' | 'clients' | 'billing' | 'admin' | 'vendors' | 'referrals' | 'datasources' | 'numbers' | 'settings';
+type ActionFilter = 'all' | 'clients' | 'billing' | 'admin' | 'vendors' | 'referrals' | 'datasources' | 'numbers' | 'aiagents' | 'settings';
 
 const filterGroups: Record<ActionFilter, { label: string; actions: ActivityAction[] }> = {
   all: { label: 'الكل', actions: [] },
@@ -120,6 +129,7 @@ const filterGroups: Record<ActionFilter, { label: string; actions: ActivityActio
   referrals: { label: 'المروّجون', actions: ['referral_settings_updated', 'referral_program_toggled'] },
   datasources: { label: 'مصادر البيانات', actions: ['datasource_killed', 'datasource_platform_updated', 'datasource_security_updated'] },
   numbers: { label: 'الأرقام والاتصالات', actions: ['numbers_pricing_updated', 'numbers_prices_synced', 'numbers_docs_synced', 'numbers_suspended', 'numbers_reactivated', 'numbers_released', 'numbers_gift_credit', 'numbers_balance_settings', 'numbers_twilio_updated', 'numbers_voice_key_updated', 'numbers_voice_tested', 'numbers_voice_toggled', 'numbers_voice_settings_updated', 'numbers_voice_voice_changed', 'numbers_voice_dialect_toggled', 'numbers_voice_llm_changed', 'numbers_voice_synced', 'numbers_voice_client_stopped', 'numbers_voice_client_resumed'] },
+  aiagents: { label: 'الموظفون الأذكياء', actions: ['ai_agents_plan_limit_changed', 'ai_agents_service_toggled', 'ai_agents_limits_changed', 'ai_agents_actions_changed', 'ai_agents_policy_changed', 'ai_agents_suspended', 'ai_agents_resumed', 'ai_agents_settings_viewed'] },
   settings: { label: 'الإعدادات', actions: ['settings_updated', 'paymob_updated'] },
 };
 

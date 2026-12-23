@@ -11,6 +11,7 @@ export const LIMIT_FIELDS: Array<{ key: keyof PlanLimits; label: string; hint?: 
   { key: 'messages', label: 'الرسائل', hint: 'الرسائل داخل المحادثة' },
   { key: 'accounts', label: 'الحسابات والأرقام المربوطة', hint: 'عدد الحسابات لا أنواع القنوات' },
   { key: 'agents', label: 'الموظفين', hint: 'لا يشمل المالك' },
+  { key: 'aiAgents', label: 'الموظفون الأذكياء', hint: 'موظفون بالذكاء الاصطناعي في فريق العميل، 0 = لا تشملها', allowZero: true },
   { key: 'contacts', label: 'العملاء' },
   { key: 'departments', label: 'الأقسام' },
   { key: 'whatsappCampaigns', label: 'حملات واتساب / شهر' },

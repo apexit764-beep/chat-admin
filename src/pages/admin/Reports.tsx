@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { StatCard } from '@components/ui';
+import { AIAgentsReport } from '@/components/admin/aiagents/AIAgentsReport';
 import { LineChart } from '@components/charts/LineChart';
 import { DoughnutChart } from '@components/charts/DoughnutChart';
 import { useAdminStore } from '@/store/useAdminStore';
@@ -453,6 +454,7 @@ export default function AdminReports(): JSX.Element {
         </CardContent>
       </Card>
 
+      <AIAgentsReport />
     </div>
   );
 }

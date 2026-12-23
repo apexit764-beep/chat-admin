@@ -18,8 +18,10 @@ import {
   LayoutTemplate,
   Save,
   Wallet,
+  Bot,
 } from 'lucide-react';
 import { useSettingsStore, type WidgetSettings as WidgetSettingsType } from '@/store/useSettingsStore';
+import { AIAgentsSettingsTab } from '@/components/admin/aiagents/AIAgentsSettingsTab';
 import { useUIStore } from '@/store/useUIStore';
 import { cn } from '@/lib/utils';
 
@@ -68,11 +70,12 @@ const COLOR_PRESETS = [
   '#334155',
 ];
 
-type Tab = 'widget' | AITab;
+type Tab = 'widget' | AITab | 'agents';
 
 const TABS: { key: Tab; label: string; icon: React.ElementType }[] = [
   { key: 'widget', label: 'مظهر الويدجت', icon: LayoutTemplate },
   ...AI_TABS.map((t) => ({ key: t.key as Tab, label: t.label, icon: t.icon })),
+  { key: 'agents', label: 'الموظفون الأذكياء', icon: Bot },
 ];
 
 export default function WidgetSettingsPage(): JSX.Element {
@@ -256,6 +259,8 @@ export default function WidgetSettingsPage(): JSX.Element {
           toggleDay={toggleDay}
         />
       )}
+
+      {tab === 'agents' && <AIAgentsSettingsTab />}
 
       {/* Sticky Save Bar */}
       <div className="sticky bottom-0 z-20 -mx-4 lg:-mx-6 px-4 lg:px-6 py-3 bg-background/95 backdrop-blur-sm border-t flex items-center justify-between gap-4">

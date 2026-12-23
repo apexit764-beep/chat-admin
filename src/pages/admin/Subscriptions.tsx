@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { StatCard, useConfirm } from '@components/ui';
 import { useAdminStore } from '@/store/useAdminStore';
+import { agentsCountText, planAgentLimit, stoppedBy, useAIAgentsAdminStore } from '@/store/useAIAgentsAdminStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { ClientFormDialog } from '@/components/admin/ClientFormDialog';
@@ -222,6 +223,10 @@ export default function AdminSubscriptions(): JSX.Element {
       : tierRank(createPlan.tier) > tierRank(createCurrentPlan.tier)
         ? 'upgrade'
         : 'downgrade';
+
+  // AI employees the client holds above the new plan's limit stop (the newest first) until an upgrade
+  const aiAgentsOfClient = useAIAgentsAdminStore((st) => st.agents).filter((a) => a.clientId === createClientId).length;
+  const aiAgentsStopped = switchScenario === 'downgrade' && createPlan ? stoppedBy(aiAgentsOfClient, planAgentLimit(createPlan)) : 0;
 
   const clientResults = useMemo(() => {
     const q = clientQuery.trim().toLowerCase();
@@ -949,6 +954,11 @@ export default function AdminSubscriptions(): JSX.Element {
                     </>
                   )}
                 </p>
+                {aiAgentsStopped > 0 && (
+                  <p className="mt-1.5 text-sm font-semibold text-destructive">
+                    سيتوقف {agentsCountText(aiAgentsStopped)} (الأحدث إضافة) حتى الترقية.
+                  </p>
+                )}
               </div>
             )}
             </div>

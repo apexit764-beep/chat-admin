@@ -124,6 +124,7 @@ const permissionGroups: PermissionGroup[] = [
       { id: 'clients.edit', label: 'تعديل عميل' },
       { id: 'clients.delete', label: 'حذف عميل' },
       { id: 'clients.suspend', label: 'تعليق / تفعيل عميل' },
+      { id: 'clients.ai_agents.control', label: 'التحكم في الموظفين الأذكياء للعميل (إيقاف وإعادة تفعيل وعرض الإعدادات)' },
     ],
   },
   {

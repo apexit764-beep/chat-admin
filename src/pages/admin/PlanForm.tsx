@@ -17,7 +17,7 @@ import {
 import { useAdminStore } from '@/store/useAdminStore';
 import { useUIStore } from '@/store/useUIStore';
 import type { FeatureValue, PlanLimits, PlanPrice, PlanTier } from '@/types';
-import { CUSTOM_LIMIT, DEFAULT_PRICE_KEY } from '@/types';
+import { CUSTOM_LIMIT, DEFAULT_PRICE_KEY, UNLIMITED } from '@/types';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardContent } from '@/components/ui/card';
@@ -37,7 +37,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { ALL_FEATURE_KEYS, FEATURE_CATALOG, FEATURE_LABELS, featureText, isGranted } from '@/data/planFeatures';
-import { LIMIT_FIELDS, SYNC_INTERVALS, fieldText, isFieldReduced } from '@/utils/planLimits';
+import { LIMIT_FIELDS, SYNC_INTERVALS, fieldText, isFieldReduced, limitText } from '@/utils/planLimits';
+import { agentsCountText, planLimitImpact, useAIAgentsAdminStore } from '@/store/useAIAgentsAdminStore';
 
 const MAX_FREE_TOKENS = 1_000_000_000;
 
@@ -69,6 +70,8 @@ export default function PlanForm(): JSX.Element {
   const addPlan = useAdminStore((s) => s.addPlan);
   const updatePlan = useAdminStore((s) => s.updatePlan);
   const cascadePlanPriceChange = useAdminStore((s) => s.cascadePlanPriceChange);
+  const aiAgents = useAIAgentsAdminStore((s) => s.agents);
+  const logAgentPlanLimit = useAIAgentsAdminStore((s) => s.logPlanLimit);
   const showToast = useUIStore((s) => s.showToast);
 
   const editing = useMemo(() => (id ? plans.find((p) => p.id === id) ?? null : null), [id, plans]);
@@ -114,7 +117,7 @@ export default function PlanForm(): JSX.Element {
       tagline: '',
       features: {},
       limits: {
-        conversations: 3000, messages: -1, accounts: 6, agents: 10,
+        conversations: 3000, messages: -1, accounts: 6, agents: 10, aiAgents: 5,
         contacts: -1, departments: -1, whatsappCampaigns: 6000, emailCampaigns: 6000,
         otpMessages: 2000,
         dataSources: 3, dataSourceRecords: 50000, dataSourceSearches: 20000,
@@ -184,6 +187,8 @@ export default function PlanForm(): JSX.Element {
     nameChanged: boolean;
     activeChanged: boolean;
     affectedClients: number;
+    /** clients that hold more AI employees than the new limit, and how many employees would stop (newest first) */
+    aiAgentsStop: { clients: number; agents: number } | null;
   }
 
   const [showImpactDialog, setShowImpactDialog] = useState(false);
@@ -207,6 +212,7 @@ export default function PlanForm(): JSX.Element {
       nameChanged: false,
       activeChanged: false,
       affectedClients: linkedClients.length,
+      aiAgentsStop: null,
     };
 
     if (form.name !== editing.name || form.nameAr !== editing.nameAr) {
@@ -237,6 +243,12 @@ export default function PlanForm(): JSX.Element {
       if (isFieldReduced(f, editing.limits[f.key], form.limits[f.key])) {
         impact.limitsDecreased = true;
         impact.decreasedLimits.push(f.label);
+        if (f.key === 'aiAgents') {
+          const v = form.limits.aiAgents;
+          const cap = v === UNLIMITED || v === CUSTOM_LIMIT ? null : v;
+          const hit = planLimitImpact(aiAgents, linkedClients.map((c) => c.id), cap);
+          if (hit.clients > 0) impact.aiAgentsStop = hit;
+        }
       }
     }
 
@@ -292,6 +304,11 @@ export default function PlanForm(): JSX.Element {
     const payload = buildPayload();
     if (editing) {
       updatePlan(editing.id, payload);
+      if (editing.limits.aiAgents !== form.limits.aiAgents) {
+        const v = form.limits.aiAgents;
+        const cap = v === UNLIMITED || v === CUSTOM_LIMIT ? null : v;
+        logAgentPlanLimit(editing.nameAr, limitText(editing.limits.aiAgents), limitText(v), planLimitImpact(aiAgents, linkedClients.map((c) => c.id), cap));
+      }
       if (impact?.priceChanged && linkedClients.length > 0) {
         const affected = cascadePlanPriceChange(editing.id, form.pricesPerCountry);
         if (affected > 0) {
@@ -755,8 +772,21 @@ export default function PlanForm(): JSX.Element {
                       تم تقليل: {pendingImpact.decreasedLimits.join('، ')}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      العملاء الحاليون يحتفظون باستخدامهم الحالي — لا يمكنهم إضافة المزيد حتى ينزلوا تحت الحد الجديد
+                      العملاء الحاليون يحتفظون باستخدامهم الحالي — لا يمكنهم إضافة المزيد حتى ينزلوا تحت الحد الجديد{pendingImpact.aiAgentsStop ? '، ما عدا الموظفين الأذكياء (يتوقف الأحدث)' : ''}
                     </p>
+                  </div>
+                </div>
+              )}
+
+              {pendingImpact.aiAgentsStop && (
+                <div className="flex items-start gap-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+                  <AlertTriangle className="h-4 w-4 text-red-600 mt-0.5" />
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold text-red-700 dark:text-red-400">الموظفون الأذكياء سيتوقفون</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {pendingImpact.aiAgentsStop.clients} عميلًا لديهم موظفون أذكياء فوق الحد الجديد، وسيتوقف {agentsCountText(pendingImpact.aiAgentsStop.agents)} (الأحدث إضافة عند كل عميل) حتى الترقية.
+                    </p>
+                    <p className="text-xs text-muted-foreground">العميل يختار من يبقى شغالًا، فإن لم يختر يتوقف الأحدث.</p>
                   </div>
                 </div>
               )}

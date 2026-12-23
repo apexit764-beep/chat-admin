@@ -78,6 +78,7 @@ const BUSINESS_LIMITS: PlanLimits = {
   messages: UNLIMITED,
   accounts: 12,
   agents: 20,
+  aiAgents: 10,
   contacts: UNLIMITED,
   departments: UNLIMITED,
   whatsappCampaigns: 20000,
@@ -122,6 +123,7 @@ export const plans: Plan[] = [
       whatsappCampaigns: 100,
       emailCampaigns: 100,
       otpMessages: 0,
+      aiAgents: 0,
       dataSources: 1,
       dataSourceRecords: 1000,
       dataSourceSearches: 300,
@@ -199,6 +201,7 @@ export const plans: Plan[] = [
       whatsappCampaigns: 2000,
       emailCampaigns: 2000,
       otpMessages: 0,
+      aiAgents: 2,
       dataSources: 1,
       dataSourceRecords: 5000,
       dataSourceSearches: 2000,
@@ -283,6 +286,7 @@ export const plans: Plan[] = [
       whatsappCampaigns: 6000,
       emailCampaigns: 6000,
       otpMessages: 2000,
+      aiAgents: 5,
       dataSources: 3,
       dataSourceRecords: 50000,
       dataSourceSearches: 20000,
@@ -440,6 +444,7 @@ export const plans: Plan[] = [
       whatsappCampaigns: -2,
       emailCampaigns: -2,
       otpMessages: -2,
+      aiAgents: -1,
       dataSources: -2,
       dataSourceRecords: -2,
       dataSourceSearches: -2,
@@ -535,7 +540,7 @@ export const plans: Plan[] = [
     nameAr: 'انتهاء الاشتراك',
     tagline: 'تُسند للعميل بعد انتهاء اشتراكه — بلا رسوم',
     features: Object.fromEntries(ALL_FEATURE_KEYS.map((k) => [k, true])),
-    limits: { conversations: -2, messages: -1, accounts: -2, agents: -2, contacts: -1, departments: -1, whatsappCampaigns: -2, emailCampaigns: -2, otpMessages: -2, dataSources: -2, dataSourceRecords: -2, dataSourceSearches: -2, dataSourceMinSyncMinutes: -2, dataSourcePrivateApi: -2, dataSourceAssistantSearch: -2, phoneNumbers: -2, numbersRecording: -2 },
+    limits: { conversations: -2, messages: -1, accounts: -2, agents: -2, contacts: -1, departments: -1, whatsappCampaigns: -2, emailCampaigns: -2, otpMessages: -2, aiAgents: -2, dataSources: -2, dataSourceRecords: -2, dataSourceSearches: -2, dataSourceMinSyncMinutes: -2, dataSourcePrivateApi: -2, dataSourceAssistantSearch: -2, phoneNumbers: -2, numbersRecording: -2 },
     // priced per deal from the plans page, like المؤسسات
     pricesPerCountry: {},
     adminOnly: true,
@@ -1270,7 +1275,15 @@ export type ActivityAction =
   | 'numbers_voice_llm_changed'
   | 'numbers_voice_synced'
   | 'numbers_voice_client_stopped'
-  | 'numbers_voice_client_resumed';
+  | 'numbers_voice_client_resumed'
+  | 'ai_agents_plan_limit_changed'
+  | 'ai_agents_service_toggled'
+  | 'ai_agents_limits_changed'
+  | 'ai_agents_actions_changed'
+  | 'ai_agents_policy_changed'
+  | 'ai_agents_suspended'
+  | 'ai_agents_resumed'
+  | 'ai_agents_settings_viewed';
 
 export interface ActivityEntry {
   id: string;
