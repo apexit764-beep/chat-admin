@@ -20,33 +20,79 @@ import {
 
 /* ------------------------------------------------------------------ *
  * «الأرقام والاتصالات» — the admin side of the client numbers feature.
- * Management only: the admin sets Twilio costs, the profit margins and the
- * availability, reviews documents and watches usage and profit. Nothing here
- * places a call or sends a message. Mock data only.
+ * THE CLIENT PORTAL IS THE REFERENCE: every value the client reads has ONE place here, and
+ * nothing here may exist without an effect at the client. Mock data only; nothing places a call.
  *
- * Money rule (agreed): the client is charged Twilio's cost × (1 + margin%),
- * computed at every payment to Twilio (rent, renewal, call minute, message,
- * recording minute) with the margin in force at that moment.
+ * Money rule: the client pays the provider's cost × (1 + margin%) OR a fixed price for the cell,
+ * computed at every payment with the price in force at that moment.
+ *  - the monthly subscription is paid from the CARD (Paymob) and never from the balance;
+ *  - every number has its OWN balance: outbound/inbound minutes, messages, recording and the
+ *    voice assistant minute are taken from it;
+ *  - the number stops by itself when the renewal payment fails (see RENEWAL).
+ *
+ * CLIENT CONTRACT — what the client reads from here (for the backend):
+ *
+ *  | at the client                                                                  | here                                                |
+ *  |--------------------------------------------------------------------------------|-----------------------------------------------------|
+ *  | NumberCountry: offers (type, monthlyUsd, caps), docs, inboundPerMinUsd,       | «الأسعار والمكسب» ← جدول الدول (`pricing.countries`)|
+ *  |   «غير متاح حاليًا» when there is no offer                                     |   (`exportClientCatalog().countries`)               |
+ *  | DEFAULT_COUNTRY_OFFER (any country without a row)                              | «الأسعار والمكسب» ← «باقي الدول (افتراضي)»          |
+ *  |                                                                                |   (`pricing.defaultCountry`)                        |
+ *  | DEFAULT_RATE {callUsd, smsUsd} and DEST_RATES                                  | «الأسعار والمكسب» ← الأسعار الصادرة                  |
+ *  |                                                                                |   (`pricing.outbound.call/sms/destinations`)        |
+ *  | RECORDING {perMinUsd, retentionDays}                                           | «الأسعار والمكسب» ← التسجيل (`pricing.recording`)   |
+ *  | RENEWAL {noticeDays, chargeHoursBefore, retryAfterHours}                       | «التجديد الشهري» (`renewal`)                         |
+ *  | NUMBERS_TOPUP {packs, minUsd, maxUsd} and LOW_BALANCE_USD                      | «الأرصدة» ← «إعدادات الرصيد» (`balanceSettings`)    |
+ *  | VOICE_AI {perMinUsd, availability, dialects, voices, maxInstructions,          | «المساعد الصوتي» + «الأسعار والمكسب»                 |
+ *  |   maxCallMinutes, maxConcurrentCalls, disclosure}                              |   (`voiceAi`, `voiceStops`, `voiceMinutePrice`)     |
+ *  | INTERNAL_PLAN.monthlyUsd (optional internal-calls subscription, paid from card)| «الأسعار والمكسب» ← «المكالمات الداخلية»            |
+ *  |                                                                                |   ← «الاشتراك الشهري» (`internalCalls.monthlyUsd`)  |
+ *  | STATUS_LABEL (the 6 number statuses)                                           | the statuses in every tab (`STATUS_LABEL`)          |
+ *  | document status (none / in_review / approved / rejected) + the reason          | «حالة المستندات» (`docRecords`)                      |
+ *
+ * Backend only (never shown to the client): the PROVIDER of each country and number type
+ * (Twilio, or Telnyx for the Arab countries) is chosen here; its keys never show after saving.
  * ------------------------------------------------------------------ */
 
 export type NumberType = 'local' | 'mobile' | 'tollfree';
 export type Cap = 'voice' | 'sms' | 'whatsapp';
 export type DocKey = 'cr' | 'address' | 'id';
-export type NumberStatus = 'active' | 'pending_docs' | 'in_review' | 'pending_payment' | 'suspended' | 'released';
-export type ChargeKind = 'rental' | 'call_in' | 'call_out' | 'sms_out' | 'ai_call';
+export type Provider = 'twilio' | 'telnyx';
+export type NumberStatus = 'pending_docs' | 'in_review' | 'pending_payment' | 'active' | 'payment_failed' | 'ended';
+/** movements that appear in «المكالمات والرسائل» */
+export type ChargeKind = 'call_out' | 'call_in' | 'sms_out' | 'sms_in';
+export type CallStatus = 'completed' | 'missed' | 'cancelled' | 'delivered';
+/** who handled an inbound call (or the test of the assistant) */
+export type CallVia = 'staff' | 'ivr' | 'voicemail' | 'allBusy' | 'ai' | 'ai_test';
+export type DocStatus = 'none' | 'in_review' | 'approved' | 'rejected';
 
-export const TYPE_LABEL: Record<NumberType, string> = { local: 'أرضي محلي', mobile: 'موبايل', tollfree: 'مجاني 800' };
+export const TYPE_LABEL: Record<NumberType, string> = { local: 'أرضي محلي', mobile: 'موبايل', tollfree: 'خدمة عملاء مجاني للمتصل (800)' };
 export const CAP_LABEL: Record<Cap, string> = { voice: 'مكالمات', sms: 'SMS', whatsapp: 'واتساب' };
-export const DOC_LABEL: Record<DocKey, string> = { cr: 'السجل التجاري', address: 'إثبات عنوان', id: 'هوية المسؤول' };
+export const DOC_LABEL: Record<DocKey, string> = { cr: 'السجل التجاري', address: 'إثبات عنوان داخل الدولة', id: 'هوية المسؤول' };
+export const PROVIDER_LABEL: Record<Provider, string> = { twilio: 'Twilio', telnyx: 'Telnyx' };
+/** the exact words of the client portal */
 export const STATUS_LABEL: Record<NumberStatus, string> = {
-  active: 'مفعّل',
   pending_docs: 'بانتظار المستندات',
-  in_review: 'قيد مراجعة Twilio',
-  pending_payment: 'بانتظار الدفع',
-  suspended: 'موقوف',
-  released: 'ملغي',
+  in_review: 'بانتظار الاعتماد',
+  pending_payment: 'معتمد — بانتظار الدفع',
+  active: 'مفعّل',
+  payment_failed: 'فشل الدفع',
+  ended: 'انتهى الاشتراك',
 };
-export const KIND_LABEL: Record<ChargeKind, string> = { rental: 'إيجار', call_in: 'مكالمة واردة', call_out: 'مكالمة صادرة', sms_out: 'رسالة SMS', ai_call: 'رد المساعد الصوتي' };
+/** a number that still works: active, or failed to renew but running until its subscription ends */
+export const isWorking = (s: NumberStatus): boolean => s === 'active' || s === 'payment_failed';
+export const KIND_LABEL: Record<ChargeKind, string> = { call_out: 'مكالمة صادرة', call_in: 'مكالمة واردة', sms_out: 'رسالة صادرة', sms_in: 'رسالة واردة' };
+export const CALL_STATUS_LABEL: Record<CallStatus, string> = { completed: 'مكتملة', missed: 'لم يُرد', cancelled: 'ملغاة', delivered: 'تم التسليم' };
+export const VIA_LABEL: Record<CallVia, string> = {
+  staff: 'الموظفون',
+  ivr: 'القائمة الصوتية',
+  voicemail: 'البريد الصوتي',
+  allBusy: 'جميع الموظفين مشغولون',
+  ai: 'المساعد الصوتي',
+  ai_test: 'تجربة المساعد الصوتي',
+};
+export const DOC_STATUS_LABEL: Record<DocStatus, string> = { none: 'لم يرفع المستندات بعد', in_review: 'قيد مراجعة المزوّد', approved: 'اعتُمدت — بانتظار الدفع', rejected: 'مرفوضة' };
+export const ROUTE_MODE_LABEL: Record<'role' | 'order' | 'all', string> = { role: 'بالدور', order: 'بالترتيب', all: 'الكل' };
 
 export const PERMS = {
   view: 'numbers.admin.view',
@@ -64,145 +110,246 @@ export function useCan(): (perm: (typeof PERMS)[keyof typeof PERMS]) => boolean 
 
 /* ----------------------------- pricing ----------------------------- */
 
-export interface Offer {
-  type: NumberType;
-  /** what Twilio charges Qhub per month: read-only, it follows Twilio */
-  twilioMonthlyUsd: number;
-  caps: Cap[];
-}
-
-/** the margins a country can override */
-export type CountryMarginKey = 'rent' | 'call' | 'sms' | 'recording';
-/** every default margin: the voice assistant has one price for all countries (ElevenLabs costs the same everywhere) */
-export type MarginKey = CountryMarginKey | 'voiceAi';
+export type PriceMode = 'margin' | 'fixed';
 
 /**
- * One row per country. Every Twilio price here is read-only (it comes from Twilio and moves with it);
- * the admin only sets the profit margin: a default for each item, and optionally a margin for one country.
- * The last row (code '*') is every other country, for numbers and for destinations.
+ * One price the client pays. `costUsd` is what the provider charges and is READ-ONLY (it follows the provider).
+ * The admin chooses how the client price is made: the cost + a margin (the cell's own, else the default of its item)
+ * or a FIXED price. The client accepts both.
  */
+export interface PriceCell {
+  costUsd: number;
+  mode: PriceMode;
+  fixedUsd: number | null;
+  /** a margin for this cell only; null = the default margin of that item */
+  marginPct: number | null;
+}
+
+/** every default margin: the voice assistant has one price for all countries (ElevenLabs costs the same everywhere) */
+export type MarginKey = 'rent' | 'call' | 'sms' | 'recording' | 'voiceAi';
+
+export interface Offer {
+  type: NumberType;
+  /** false = the type is not sold in this country */
+  enabled: boolean;
+  caps: Cap[];
+  /** which provider sells this type here (backend only) */
+  provider: Provider;
+  /** the MONTHLY SUBSCRIPTION of a number of this type (paid from the card) */
+  price: PriceCell;
+}
+
+/** one country row. `available` off, or no enabled offer, = the client sees «غير متاح حاليًا» */
 export interface CountryPricing {
   code: string;
   nameAr: string;
   flag: string;
   dial: string;
+  available: boolean;
+  /** the documents the provider asks for (read-only) */
   docs: DocKey[];
-  /** the number types Twilio sells in this country; none = «غير متاح» for clients */
   offers: Offer[];
-  /** Twilio's cost of a minute on an INBOUND call to a number of this country */
-  inboundTwilioPerMinUsd: number;
-  /** Twilio's cost of a minute on an OUTBOUND call TO this country (outbound is priced by destination) */
-  outboundTwilioPerMinUsd: number;
-  /** Twilio's cost of an SMS sent TO this country */
-  smsTwilioUsd: number;
-  /** Twilio's cost of a recorded minute */
-  recordingTwilioPerMinUsd: number;
-  /** a margin for this country only; null = the default margin of that item */
-  margins: Record<CountryMarginKey, number | null>;
+  /** a minute of an INBOUND call to a number of this country */
+  inbound: PriceCell;
+}
+
+/** an outbound destination with its own price (it overrides the unified price) */
+export interface DestRate {
+  code: string;
+  nameAr: string;
+  flag: string;
+  call: PriceCell;
+  sms: PriceCell;
 }
 
 export interface PricingConfig {
-  /** the default profit margin of each item, for every country without its own */
+  /** the default profit margin of each item */
   margins: Record<MarginKey, number>;
-  recording: { retentionDays: number };
+  recording: { price: PriceCell; retentionDays: number };
+  /** «باقي الدول (افتراضي)» = DEFAULT_COUNTRY_OFFER: any country without its own row takes its types, prices, documents and inbound minute */
+  defaultCountry: CountryPricing;
   countries: CountryPricing[];
+  /** the unified outbound minute and message (DEFAULT_RATE), and the destinations with a special price (DEST_RATES) */
+  outbound: { call: PriceCell; sms: PriceCell; destinations: DestRate[] };
 }
 
 /** cost × (1 + margin%), rounded up to the given decimals so a price never falls below the cost plus margin */
 export function withMargin(cost: number, pct: number, decimals = 4): number {
   const f = 10 ** decimals;
-  return Math.ceil(cost * (1 + pct / 100) * f - 1e-9) / f;
+  return Math.max(0, Math.ceil(cost * (1 + pct / 100) * f - 1e-9)) / f;
 }
 
 export const profitPct = (cost: number, price: number): number => (cost > 0 ? ((price - cost) / cost) * 100 : 0);
 
-/** the margin of one item in one country: the country's own, else the default */
-export const marginOf = (cfg: PricingConfig, c: CountryPricing, k: CountryMarginKey): number => c.margins[k] ?? cfg.margins[k];
-export const rentMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'rent');
-export const callMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'call');
-export const smsMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'sms');
-export const recordingMargin = (cfg: PricingConfig, c: CountryPricing): number => marginOf(cfg, c, 'recording');
-/** what a recorded minute costs the client in this country */
-export const recordingClient = (cfg: PricingConfig, c: CountryPricing): number => withMargin(c.recordingTwilioPerMinUsd, recordingMargin(cfg, c));
-/** the country row for a code, falling back to «باقي الدول» (the last row) */
-export const countryOf = (cfg: PricingConfig, code: string): CountryPricing => cfg.countries.find((x) => x.code === code) ?? cfg.countries[cfg.countries.length - 1];
-
-/**
- * the price of ONE minute of a call on a client's active numbers: the dearest of their countries, inbound or outbound.
- * When the balance falls below it the client is notified (there is no threshold the admin sets). 0 = no active number.
- */
-export function minutePrice(cfg: PricingConfig, numbers: { clientId: string; country: string; status: NumberStatus }[], clientId: string): number {
-  const codes = new Set(numbers.filter((n) => n.clientId === clientId && n.status === 'active').map((n) => n.country));
-  let max = 0;
-  codes.forEach((code) => {
-    const c = countryOf(cfg, code);
-    const m = callMargin(cfg, c);
-    max = Math.max(max, c.inboundTwilioPerMinUsd ? withMargin(c.inboundTwilioPerMinUsd, m) : 0, withMargin(c.outboundTwilioPerMinUsd, m));
-  });
-  return max;
+/** what the client pays for a cell: the fixed price, or the cost + the margin in force */
+export function cellPrice(cell: PriceCell, defaultMarginPct: number, decimals = 4): number {
+  if (cell.mode === 'fixed' && cell.fixedUsd !== null) return cell.fixedUsd;
+  return withMargin(cell.costUsd, cell.marginPct ?? defaultMarginPct, decimals);
 }
+/** the margin that the price of a cell really carries (for display) */
+export const cellMargin = (cell: PriceCell, defaultMarginPct: number, decimals = 4): number => profitPct(cell.costUsd, cellPrice(cell, defaultMarginPct, decimals));
 
-/** the client's balance is below the price of one minute: it gets the low-balance notification */
-export const isLowBalance = (balance: number, minute: number): boolean => minute > 0 && balance < minute;
+export const FALLBACK_CODE = '*';
+/** the country row for a code, falling back to «باقي الدول (افتراضي)» */
+export const countryOf = (cfg: PricingConfig, code: string): CountryPricing => cfg.countries.find((x) => x.code === code) ?? cfg.defaultCountry;
+/** the offers the client really sees for a country (none when the country is off) */
+export const soldOffers = (c: CountryPricing): Offer[] => (c.available ? c.offers.filter((o) => o.enabled) : []);
+export const isCountrySold = (c: CountryPricing): boolean => soldOffers(c).length > 0;
 
-/** what the NEXT rent payment of a number costs: today's Twilio cost and today's margin (the margin in force at the payment) */
-export function currentRent(cfg: PricingConfig, n: { country: string; type: NumberType; twilioMonthlyUsd: number }): { cost: number; pct: number; price: number } {
-  const c = cfg.countries.find((x) => x.code === n.country);
-  const o = c?.offers.find((x) => x.type === n.type);
-  const cost = o?.twilioMonthlyUsd ?? n.twilioMonthlyUsd;
-  const pct = c ? rentMargin(cfg, c) : cfg.margins.rent;
-  return { cost, pct, price: withMargin(cost, pct, 2) };
+export const monthlyPrice = (cfg: PricingConfig, code: string, type: NumberType): number => {
+  const o = countryOf(cfg, code).offers.find((x) => x.type === type);
+  return o ? cellPrice(o.price, cfg.margins.rent, 2) : 0;
+};
+export const inboundPrice = (cfg: PricingConfig, code: string): number => cellPrice(countryOf(cfg, code).inbound, cfg.margins.call);
+export const recordingPrice = (cfg: PricingConfig): number => cellPrice(cfg.recording.price, cfg.margins.recording);
+/** the outbound minute and message to a destination: its own price, else the unified one */
+export function outboundRate(cfg: PricingConfig, code: string): { call: number; sms: number; special: boolean } {
+  const d = cfg.outbound.destinations.find((x) => x.code === code);
+  if (d) return { call: cellPrice(d.call, cfg.margins.call), sms: cellPrice(d.sms, cfg.margins.sms), special: true };
+  return { call: cellPrice(cfg.outbound.call, cfg.margins.call), sms: cellPrice(cfg.outbound.sms, cfg.margins.sms), special: false };
+}
+/** the price of ONE outbound minute for a number of this country (the badge rules of the client use it) */
+export const numberMinutePrice = (cfg: PricingConfig, country: string): number => outboundRate(cfg, country).call;
+
+/** «نفد»: below one outbound minute. «على وشك النفاد»: from one minute up to the threshold, with auto-recharge off */
+export function balanceBadge(cfg: PricingConfig, n: Pick<ClientNumber, 'country' | 'balanceUsd' | 'autoRecharge'>, lowUsd: number): 'out' | 'low' | null {
+  const minute = numberMinutePrice(cfg, n.country);
+  if (n.balanceUsd < minute) return 'out';
+  if (n.balanceUsd <= lowUsd && !n.autoRecharge.on) return 'low';
+  return null;
 }
 
 /**
  * what the client pays for ONE assistant minute: (ElevenLabs cost + LLM cost) × (1 + the voice margin).
- * The line (Twilio) and the recording are priced separately, as always.
+ * It is taken from the number's balance together with the inbound minute and the recording.
  */
 export function voiceMinutePrice(cfg: PricingConfig, v: Pick<VoiceAiConfig, 'elevenPerMinUsd' | 'llm'>): number {
   return withMargin(voiceMinuteCost(v).total, cfg.margins.voiceAi);
 }
 
-const FLAG: Record<string, string> = { US: '🇺🇸', CA: '🇨🇦', GB: '🇬🇧', DE: '🇩🇪', AE: '🇦🇪', EG: '🇪🇬', SA: '🇸🇦', OM: '🇴🇲' };
-const off = (type: NumberType, twilioMonthlyUsd: number, caps: Cap[]): Offer => ({ type, twilioMonthlyUsd, caps });
-const country = (
-  code: string,
-  nameAr: string,
-  dial: string,
-  docs: DocKey[],
-  rates: { inbound: number; outbound: number; sms: number },
-  offers: Offer[],
-  rentMarginPct: number | null = null,
-): CountryPricing => ({
-  code, nameAr, flag: FLAG[code] ?? '', dial, docs, offers,
-  inboundTwilioPerMinUsd: rates.inbound, outboundTwilioPerMinUsd: rates.outbound, smsTwilioUsd: rates.sms, recordingTwilioPerMinUsd: 0.0025,
-  margins: { rent: rentMarginPct, call: null, sms: null, recording: null },
-});
+/** a provider cost for which `cost × (1 + m%)` lands exactly on `price` after rounding up (the demo prices are the client's) */
+const costFor = (price: number, m: number): number => Math.floor((price / (1 + m / 100)) * 1e7) / 1e7;
+const cell = (price: number, m: number): PriceCell => ({ costUsd: costFor(price, m), mode: 'margin', fixedUsd: null, marginPct: null });
 
-/** placeholders: Twilio costs are chosen so the client prices land near the ones the client demo shows today */
+const FLAG: Record<string, string> = { US: '🇺🇸', CA: '🇨🇦', GB: '🇬🇧', DE: '🇩🇪', AE: '🇦🇪', EG: '🇪🇬', SA: '🇸🇦', OM: '🇴🇲' };
+export const COUNTRY_NAME: Record<string, string> = { US: 'الولايات المتحدة', CA: 'كندا', GB: 'المملكة المتحدة', DE: 'ألمانيا', AE: 'الإمارات', EG: 'مصر', SA: 'السعودية', OM: 'عُمان' };
+
+export const DEFAULT_MARGINS: Record<MarginKey, number> = { rent: 30, call: 40, sms: 40, recording: 100, voiceAi: 30 };
+const M = DEFAULT_MARGINS;
+const off = (type: NumberType, price: number, caps: Cap[], provider: Provider): Offer => ({ type, enabled: true, caps, provider, price: cell(price, M.rent) });
+const country = (code: string, dial: string, docs: DocKey[], inboundUsd: number, offers: Offer[], available = true): CountryPricing => ({
+  code, nameAr: COUNTRY_NAME[code], flag: FLAG[code] ?? '', dial, available, docs, offers, inbound: cell(inboundUsd, M.call),
+});
+const dest = (code: string, callUsd: number, smsUsd: number): DestRate => ({ code, nameAr: COUNTRY_NAME[code], flag: FLAG[code] ?? '', call: cell(callUsd, M.call), sms: cell(smsUsd, M.sms) });
+
+/** the same countries, prices and rates as the client portal today */
 const SEED_PRICING: PricingConfig = {
-  margins: { rent: 30, call: 40, sms: 40, recording: 100, voiceAi: 30 },
-  recording: { retentionDays: 90 },
+  margins: { ...M },
+  recording: { price: cell(0.005, M.recording), retentionDays: 90 },
+  defaultCountry: {
+    code: FALLBACK_CODE, nameAr: 'باقي الدول (افتراضي)', flag: '', dial: '', available: true, docs: ['address', 'id'],
+    offers: [off('local', 3, ['voice', 'sms'], 'twilio'), off('mobile', 4, ['voice', 'sms', 'whatsapp'], 'twilio')],
+    inbound: cell(0.02, M.call),
+  },
   countries: [
-    country('US', 'الولايات المتحدة', '+1', [], { inbound: 0.0085, outbound: 0.0143, sms: 0.0086 }, [off('local', 1.15, ['voice', 'sms', 'whatsapp']), off('tollfree', 2.15, ['voice', 'sms'])]),
-    country('CA', 'كندا', '+1', [], { inbound: 0.0085, outbound: 0.0143, sms: 0.0086 }, [off('local', 1.15, ['voice', 'sms', 'whatsapp']), off('tollfree', 2.15, ['voice', 'sms'])]),
-    country('GB', 'المملكة المتحدة', '+44', ['address'], { inbound: 0.01, outbound: 0.0214, sms: 0.0357 }, [off('local', 1.15, ['voice', 'whatsapp']), off('mobile', 1.92, ['voice', 'sms', 'whatsapp'])]),
-    country('DE', 'ألمانيا', '+49', ['address', 'id'], { inbound: 0.01, outbound: 0.0286, sms: 0.0643 }, [off('local', 1.54, ['voice']), off('mobile', 3.08, ['voice', 'sms', 'whatsapp'])]),
-    country('AE', 'الإمارات', '+971', ['cr', 'address', 'id'], { inbound: 0.035, outbound: 0.1143, sms: 0.05 }, [off('mobile', 10.7, ['voice', 'sms', 'whatsapp']), off('tollfree', 17.9, ['voice'])], 40),
-    country('EG', 'مصر', '+20', ['cr', 'id'], { inbound: 0.0286, outbound: 0.0857, sms: 0.0714 }, [off('local', 6.15, ['voice']), off('mobile', 4.62, ['voice', 'sms', 'whatsapp'])]),
-    country('SA', 'السعودية', '+966', ['cr', 'address', 'id'], { inbound: 0, outbound: 0.1, sms: 0.0429 }, []),
-    country('OM', 'عُمان', '+968', ['cr', 'address', 'id'], { inbound: 0, outbound: 0.1286, sms: 0.0429 }, []),
-    country('*', 'باقي الدول (افتراضي)', '', ['address', 'id'], { inbound: 0.0143, outbound: 0.1786, sms: 0.0857 }, [off('local', 2.31, ['voice', 'sms']), off('mobile', 3.08, ['voice', 'sms', 'whatsapp'])]),
+    country('US', '+1', [], 0.013, [off('local', 1.5, ['voice', 'sms', 'whatsapp'], 'twilio'), off('tollfree', 3, ['voice', 'sms'], 'twilio')]),
+    country('CA', '+1', [], 0.013, [off('local', 1.5, ['voice', 'sms', 'whatsapp'], 'twilio'), off('tollfree', 3, ['voice', 'sms'], 'twilio')]),
+    country('GB', '+44', ['address'], 0.015, [off('local', 1.5, ['voice', 'whatsapp'], 'twilio'), off('mobile', 2.5, ['voice', 'sms', 'whatsapp'], 'twilio')]),
+    country('DE', '+49', ['address', 'id'], 0.015, [off('local', 2, ['voice'], 'twilio'), off('mobile', 4, ['voice', 'sms', 'whatsapp'], 'twilio')]),
+    country('AE', '+971', ['cr', 'address', 'id'], 0.05, [off('mobile', 15, ['voice', 'sms', 'whatsapp'], 'telnyx'), off('tollfree', 25, ['voice'], 'telnyx')]),
+    country('EG', '+20', ['cr', 'id'], 0.04, [off('local', 8, ['voice'], 'telnyx'), off('mobile', 6, ['voice', 'sms', 'whatsapp'], 'telnyx')]),
+    country('SA', '+966', ['cr', 'address', 'id'], 0, [], false),
+    country('OM', '+968', ['cr', 'address', 'id'], 0, [], false),
   ],
+  outbound: {
+    call: cell(0.25, M.call),
+    sms: cell(0.12, M.sms),
+    destinations: [dest('US', 0.02, 0.012), dest('GB', 0.03, 0.05), dest('DE', 0.04, 0.09), dest('AE', 0.16, 0.07), dest('SA', 0.14, 0.06), dest('EG', 0.12, 0.1), dest('OM', 0.18, 0.06)],
+  },
 };
+
+/** exactly what the client portal reads from the pricing (the catalogue, the rates, the recording): used to check that both sides match */
+export function exportClientCatalog(cfg: PricingConfig): {
+  countries: { code: string; offers: { type: NumberType; monthlyUsd: number; caps: Cap[] }[]; docs: DocKey[]; inboundPerMinUsd: number }[];
+  defaultCountry: { offers: { type: NumberType; monthlyUsd: number; caps: Cap[] }[]; docs: DocKey[]; inboundPerMinUsd: number };
+  defaultRate: { callUsd: number; smsUsd: number };
+  destRates: Record<string, { callUsd: number; smsUsd: number }>;
+  recording: { perMinUsd: number; retentionDays: number };
+} {
+  const row = (c: CountryPricing): { offers: { type: NumberType; monthlyUsd: number; caps: Cap[] }[]; docs: DocKey[]; inboundPerMinUsd: number } => ({
+    offers: soldOffers(c).map((o) => ({ type: o.type, monthlyUsd: cellPrice(o.price, cfg.margins.rent, 2), caps: o.caps })),
+    docs: c.docs,
+    inboundPerMinUsd: c.available ? cellPrice(c.inbound, cfg.margins.call) : 0,
+  });
+  return {
+    countries: cfg.countries.map((c) => ({ code: c.code, ...row(c) })),
+    defaultCountry: row(cfg.defaultCountry),
+    defaultRate: { callUsd: cellPrice(cfg.outbound.call, cfg.margins.call), smsUsd: cellPrice(cfg.outbound.sms, cfg.margins.sms) },
+    destRates: Object.fromEntries(cfg.outbound.destinations.map((d) => [d.code, { callUsd: cellPrice(d.call, cfg.margins.call), smsUsd: cellPrice(d.sms, cfg.margins.sms) }])),
+    recording: { perMinUsd: recordingPrice(cfg), retentionDays: cfg.recording.retentionDays },
+  };
+}
+
+/* ------------------------- renewal, balance, internal calls ------------------------- */
+
+/** RENEWAL at the client: a reminder 5 and 3 days before, the card is charged 48 hours before, a second try 24 hours later, then the subscription ends */
+export interface RenewalSettings {
+  noticeDays: [number, number];
+  chargeHoursBefore: number;
+  retryAfterHours: number;
+}
+
+/** NUMBERS_TOPUP and LOW_BALANCE_USD at the client */
+export interface BalanceSettings {
+  packs: number[];
+  minUsd: number;
+  maxUsd: number;
+  /** «على وشك النفاد» up to this balance */
+  lowUsd: number;
+}
+export const MAX_PACKS = 6;
+
+/** INTERNAL_PLAN at the client: the optional monthly subscription of the internal calls between employees */
+export interface InternalCalls {
+  monthlyUsd: number;
+  /** read-only: what the relay (TURN) costs per GB */
+  turnCostPerGbUsd: number;
+}
+export type InternalCallsState = 'active' | 'failed';
+export interface InternalCallsClient {
+  state: InternalCallsState;
+  /** the end of the paid month */
+  until: string;
+  /** false = the client switched the renewal off: it ends on `until` */
+  autoRenew: boolean;
+}
+export type InternalCallsBadge = 'active' | 'ending' | 'failed' | 'off';
+export const internalCallsBadge = (e: InternalCallsClient | undefined): InternalCallsBadge => (!e ? 'off' : e.state === 'failed' ? 'failed' : e.autoRenew ? 'active' : 'ending');
+export const INTERNAL_PRICE_ERROR = 'أدخل سعرًا بين 0.10 و100 دولار';
 
 /* ----------------------------- numbers ----------------------------- */
 
 export interface DocItem {
   key: DocKey;
   file: string;
-  status: 'pending' | 'approved' | 'rejected';
+}
+/** the documents of ONE client in ONE country (they are uploaded once per country) */
+export interface DocRecord {
+  id: string;
+  clientId: string;
+  country: string;
+  status: DocStatus;
+  keys: DocKey[];
+  files: DocItem[];
+  sentAt: string | null;
+  /** why the provider rejected them */
   reason?: string;
 }
+
+/** who answers the calls of a number: employees (by role, in order or all together), the IVR menu, or the voice assistant */
+export type Route = { kind: 'staff'; mode: 'role' | 'order' | 'all' } | { kind: 'ivr'; menu: string } | { kind: 'ai' };
+export const routeLabel = (r: Route): string => (r.kind === 'staff' ? `الموظفون (${ROUTE_MODE_LABEL[r.mode]})` : r.kind === 'ivr' ? `الرد الآلي: ${r.menu}` : 'المساعد الصوتي');
+
 export interface ClientNumber {
   id: string;
   clientId: string;
@@ -211,57 +358,74 @@ export interface ClientNumber {
   type: NumberType;
   caps: Cap[];
   status: NumberStatus;
-  /** Twilio's monthly cost and the margin applied at the last payment */
-  twilioMonthlyUsd: number;
-  marginPct: number;
-  record: boolean;
-  /** who answers the calls of this number: an employee, or the voice assistant (AI) */
-  answeredBy: 'agent' | 'ai';
   label: string;
+  provider: Provider;
   boughtAt: string;
+  /** the next renewal (card); null while the number is not active yet, or when it ended */
   renewsAt: string | null;
-  docs: DocItem[];
-  hold?: { reason: string; at: string; by: string };
-  rejectReason?: string;
+  /** false = the client switched the renewal off */
+  autoRenew: boolean;
+  record: boolean;
+  route: Route;
+  /** the balance of THIS number */
+  balanceUsd: number;
+  /** auto-recharge is the client's setting; the admin only sees it */
+  autoRecharge: { on: boolean; amountUsd: number };
+  /** the monthly subscription this number paid last (card) */
+  monthlyUsd: number;
+  /** only for `payment_failed`: when the second try happens */
+  retryAt?: string;
+  endedAt?: string;
+  endReason?: string;
 }
 
+/** one movement of the log of calls and messages */
 export interface Charge {
   id: string;
   at: string;
   clientId: string;
   numberId: string;
   kind: ChargeKind;
-  /** destination country for calls and SMS, the number's country for rent and inbound */
+  status: CallStatus;
+  via?: CallVia;
+  /** the other side: the number that called or was called */
+  peer: string;
+  /** destination country for outbound, the number's country for inbound */
   country: string;
   durationSec?: number;
-  peer?: string;
-  /** the Twilio side: the line (and the recording) */
-  twilioUsd: number;
-  /** what the client pays in total (line + assistant + recording) */
+  /** the provider's side: the line (and the recording) */
+  providerUsd: number;
+  /** what the client pays in total from the balance of the number (line + assistant + recording) */
   clientUsd: number;
-  recording?: { twilioUsd: number; clientUsd: number };
-  /** only for `ai_call`: the assistant's minutes, what ElevenLabs + the LLM cost, and what the client pays for them */
+  recording?: { providerUsd: number; clientUsd: number };
+  /** only with the voice assistant: its minutes, what ElevenLabs + the LLM cost, and what the client pays for them */
   ai?: { minutes: number; providerUsd: number; clientUsd: number };
 }
 
-/** everything the charge costs Qhub: Twilio and, for an assistant call, ElevenLabs */
-export const chargeCost = (c: Charge): number => c.twilioUsd + (c.ai?.providerUsd ?? 0);
+/** everything the charge costs Qhub: the provider and, with the assistant, ElevenLabs */
+export const chargeCost = (c: Charge): number => c.providerUsd + (c.ai?.providerUsd ?? 0);
 
+/** a movement of the balance of ONE number */
 export interface BalanceTx {
   id: string;
   at: string;
   clientId: string;
-  kind: 'topup' | 'gift' | 'charge';
+  numberId: string;
+  kind: 'topup' | 'call' | 'sms';
+  /** signed USD: positive adds balance, negative consumes it */
   usd: number;
   note: string;
 }
 
-/** the quick top-up packs the client picks from; the client can also type any amount: there is no minimum or maximum */
-export interface BalanceSettings {
-  packs: number[];
+/** a monthly subscription payment from the card (it is NOT a balance movement) */
+export interface Payment {
+  id: string;
+  at: string;
+  clientId: string;
+  numberId: string;
+  usd: number;
+  costUsd: number;
 }
-
-export const MAX_PACKS = 6;
 
 export interface TwilioConfig {
   sidLast4: string;
@@ -274,11 +438,26 @@ export interface TwilioConfig {
   statusWebhook: string;
 }
 
+/** Telnyx: the provider of the Arab countries. Keys never show after saving: only their last 4 characters */
+export interface TelnyxConfig {
+  apiKeyLast4: string;
+  publicKeyLast4: string;
+  connectionId: string;
+  messagingProfileId: string;
+  outboundVoiceProfileId: string;
+  connected: boolean;
+  lastTest: string | null;
+  voiceWebhook: string;
+  smsWebhook: string;
+}
+
 /* ------------------------------ seeds ------------------------------ */
 
 const DAY = 86400000;
+const HOUR = 3600000;
 const ago = (days: number): string => new Date(Date.now() - days * DAY).toISOString();
 const ahead = (days: number): string => new Date(Date.now() + days * DAY).toISOString();
+const aheadH = (hours: number): string => new Date(Date.now() + hours * HOUR).toISOString();
 const hash = (s: string): number => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i += 1) {
@@ -300,113 +479,199 @@ function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+const r2 = (n: number): number => Math.round(n * 100) / 100;
 
-const docs = (keys: DocKey[], status: DocItem['status'] = 'approved'): DocItem[] => keys.map((key) => ({ key, file: `${key}-document.pdf`, status }));
-
-/** the demo numbers whose calls the voice assistant answers */
-const AI_NUMBER_IDS = new Set(['num_1', 'num_3', 'num_4', 'num_6']);
-
-const SEED_NUMBERS: Omit<ClientNumber, 'marginPct' | 'twilioMonthlyUsd' | 'caps' | 'answeredBy'>[] = [
-  { id: 'num_1', clientId: 'client_2', e164: '+14155550142', country: 'US', type: 'local', status: 'active', record: true, label: 'خط المبيعات — أمريكا', boughtAt: ago(70), renewsAt: ahead(20), docs: [] },
-  { id: 'num_2', clientId: 'client_2', e164: '+447700900318', country: 'GB', type: 'mobile', status: 'active', record: false, label: 'الدعم — بريطانيا', boughtAt: ago(50), renewsAt: ahead(10), docs: docs(['address']) },
-  { id: 'num_3', clientId: 'client_3', e164: '+971501234567', country: 'AE', type: 'mobile', status: 'active', record: true, label: 'مبيعات الإمارات', boughtAt: ago(95), renewsAt: ahead(5), docs: docs(['cr', 'address', 'id']) },
-  { id: 'num_4', clientId: 'client_3', e164: '+442071838750', country: 'GB', type: 'local', status: 'active', record: true, label: 'لندن', boughtAt: ago(40), renewsAt: ahead(15), docs: docs(['address']) },
-  { id: 'num_5', clientId: 'client_5', e164: '+13125550177', country: 'US', type: 'tollfree', status: 'active', record: false, label: 'خدمة العملاء 800', boughtAt: ago(33), renewsAt: ahead(27), docs: [] },
-  { id: 'num_6', clientId: 'client_6', e164: '+201001234567', country: 'EG', type: 'mobile', status: 'active', record: true, label: 'القاهرة', boughtAt: ago(110), renewsAt: ahead(8), docs: docs(['cr', 'id']) },
-  { id: 'num_7', clientId: 'client_9', e164: '+4915112345678', country: 'DE', type: 'mobile', status: 'in_review', record: false, label: 'ألمانيا', boughtAt: ago(2), renewsAt: null, docs: docs(['address', 'id'], 'pending') },
-  { id: 'num_8', clientId: 'client_10', e164: '+971581112233', country: 'AE', type: 'mobile', status: 'in_review', record: true, label: 'دبي', boughtAt: ago(1), renewsAt: null, docs: docs(['cr', 'address', 'id'], 'pending') },
-  { id: 'num_9', clientId: 'client_11', e164: '+201112223344', country: 'EG', type: 'local', status: 'in_review', record: false, label: 'الإسكندرية', boughtAt: ago(3), renewsAt: null, docs: docs(['cr', 'id'], 'pending') },
-  { id: 'num_10', clientId: 'client_12', e164: '+442079460011', country: 'GB', type: 'local', status: 'pending_docs', record: false, label: 'بريطانيا', boughtAt: ago(4), renewsAt: null, docs: [], rejectReason: 'رفضته Twilio: إثبات العنوان غير واضح، ارفع نسخة أوضح' },
-  { id: 'num_11', clientId: 'client_13', e164: '+14165550123', country: 'CA', type: 'local', status: 'pending_payment', record: false, label: 'كندا', boughtAt: ago(2), renewsAt: null, docs: [] },
-  { id: 'num_12', clientId: 'client_14', e164: '+971561239876', country: 'AE', type: 'mobile', status: 'suspended', record: false, label: 'الشارقة', boughtAt: ago(60), renewsAt: ahead(1), docs: docs(['cr', 'address', 'id']), hold: { reason: 'رصيد الاتصالات غير كافٍ لتجديد الإيجار', at: ago(1), by: 'النظام' } },
+const SEED_DOCS: DocRecord[] = [
+  { id: 'doc_1', clientId: 'client_9', country: 'DE', status: 'in_review', keys: ['address', 'id'], files: [{ key: 'address', file: 'address-proof.pdf' }, { key: 'id', file: 'manager-id.jpg' }], sentAt: ago(2) },
+  { id: 'doc_2', clientId: 'client_10', country: 'AE', status: 'in_review', keys: ['cr', 'address', 'id'], files: [{ key: 'cr', file: 'commercial-register.pdf' }, { key: 'address', file: 'address-proof.pdf' }, { key: 'id', file: 'manager-id.jpg' }], sentAt: ago(1) },
+  { id: 'doc_3', clientId: 'client_11', country: 'EG', status: 'in_review', keys: ['cr', 'id'], files: [{ key: 'cr', file: 'commercial-register.pdf' }, { key: 'id', file: 'manager-id.pdf' }], sentAt: ago(3) },
+  { id: 'doc_4', clientId: 'client_12', country: 'GB', status: 'rejected', keys: ['address'], files: [{ key: 'address', file: 'address-proof.jpg' }], sentAt: ago(4), reason: 'إثبات العنوان غير واضح، ويجب أن يكون صادرًا خلال آخر 3 أشهر.' },
+  { id: 'doc_5', clientId: 'client_14', country: 'AE', status: 'approved', keys: ['cr', 'address', 'id'], files: [{ key: 'cr', file: 'commercial-register.pdf' }, { key: 'address', file: 'address-proof.pdf' }, { key: 'id', file: 'manager-id.pdf' }], sentAt: ago(6) },
+  { id: 'doc_6', clientId: 'client_15', country: 'DE', status: 'none', keys: [], files: [], sentAt: null },
 ];
+
+type SeedNumber = Pick<ClientNumber, 'id' | 'clientId' | 'e164' | 'country' | 'type' | 'status' | 'label' | 'boughtAt' | 'renewsAt' | 'autoRenew' | 'record' | 'route' | 'autoRecharge'> &
+  Partial<Pick<ClientNumber, 'retryAt' | 'endedAt' | 'endReason'>> & { balance: number; events?: number };
+const OFF = { on: false, amountUsd: 10 };
+
+const SEED_NUMBERS: SeedNumber[] = [
+  { id: 'num_1', clientId: 'client_2', e164: '+14155550142', country: 'US', type: 'local', status: 'active', label: 'خط المبيعات — أمريكا', boughtAt: ago(70), renewsAt: ahead(20), autoRenew: true, record: true, route: { kind: 'ai' }, autoRecharge: OFF, balance: 7.34 },
+  { id: 'num_2', clientId: 'client_2', e164: '+447700900318', country: 'GB', type: 'mobile', status: 'active', label: 'الدعم — بريطانيا', boughtAt: ago(50), renewsAt: ahead(3), autoRenew: true, record: false, route: { kind: 'staff', mode: 'role' }, autoRecharge: OFF, balance: 1.4 },
+  { id: 'num_3', clientId: 'client_3', e164: '+971501234567', country: 'AE', type: 'mobile', status: 'active', label: 'مبيعات الإمارات', boughtAt: ago(95), renewsAt: ahead(5), autoRenew: true, record: true, route: { kind: 'ai' }, autoRecharge: { on: true, amountUsd: 10 }, balance: 21.9 },
+  { id: 'num_4', clientId: 'client_3', e164: '+442071838750', country: 'GB', type: 'local', status: 'active', label: 'لندن', boughtAt: ago(40), renewsAt: ahead(15), autoRenew: true, record: true, route: { kind: 'ivr', menu: 'القائمة الرئيسية' }, autoRecharge: OFF, balance: 12.5 },
+  { id: 'num_5', clientId: 'client_5', e164: '+13125550177', country: 'US', type: 'tollfree', status: 'active', label: 'خدمة العملاء 800', boughtAt: ago(33), renewsAt: ahead(27), autoRenew: true, record: false, route: { kind: 'staff', mode: 'all' }, autoRecharge: OFF, balance: 8.2 },
+  { id: 'num_6', clientId: 'client_6', e164: '+201001234567', country: 'EG', type: 'mobile', status: 'active', label: 'القاهرة', boughtAt: ago(110), renewsAt: ahead(6), autoRenew: false, record: true, route: { kind: 'ai' }, autoRecharge: OFF, balance: 0.01, events: 30 },
+  { id: 'num_7', clientId: 'client_9', e164: '+4915112345678', country: 'DE', type: 'mobile', status: 'in_review', label: 'ألمانيا', boughtAt: ago(2), renewsAt: null, autoRenew: true, record: false, route: { kind: 'staff', mode: 'order' }, autoRecharge: OFF, balance: 0 },
+  { id: 'num_8', clientId: 'client_10', e164: '+971581112233', country: 'AE', type: 'mobile', status: 'in_review', label: 'دبي', boughtAt: ago(1), renewsAt: null, autoRenew: true, record: true, route: { kind: 'staff', mode: 'role' }, autoRecharge: OFF, balance: 0 },
+  { id: 'num_9', clientId: 'client_11', e164: '+201112223344', country: 'EG', type: 'local', status: 'in_review', label: 'الإسكندرية', boughtAt: ago(3), renewsAt: null, autoRenew: true, record: false, route: { kind: 'staff', mode: 'all' }, autoRecharge: OFF, balance: 0 },
+  { id: 'num_10', clientId: 'client_12', e164: '+442079460011', country: 'GB', type: 'local', status: 'pending_docs', label: 'بريطانيا', boughtAt: ago(4), renewsAt: null, autoRenew: true, record: false, route: { kind: 'staff', mode: 'order' }, autoRecharge: OFF, balance: 0 },
+  { id: 'num_11', clientId: 'client_13', e164: '+14165550123', country: 'CA', type: 'local', status: 'pending_payment', label: 'كندا', boughtAt: ago(2), renewsAt: null, autoRenew: true, record: false, route: { kind: 'staff', mode: 'role' }, autoRecharge: OFF, balance: 0 },
+  { id: 'num_12', clientId: 'client_14', e164: '+971561239876', country: 'AE', type: 'mobile', status: 'pending_payment', label: 'الشارقة', boughtAt: ago(6), renewsAt: null, autoRenew: true, record: false, route: { kind: 'staff', mode: 'all' }, autoRecharge: OFF, balance: 0 },
+  { id: 'num_13', clientId: 'client_15', e164: '+4930123456789', country: 'DE', type: 'local', status: 'pending_docs', label: 'برلين', boughtAt: ago(1), renewsAt: null, autoRenew: true, record: false, route: { kind: 'staff', mode: 'order' }, autoRecharge: OFF, balance: 0 },
+  { id: 'num_14', clientId: 'client_16', e164: '+447700900552', country: 'GB', type: 'mobile', status: 'payment_failed', label: 'مانشستر', boughtAt: ago(62), renewsAt: ahead(1), autoRenew: true, record: false, route: { kind: 'ivr', menu: 'قائمة الدعم' }, autoRecharge: OFF, balance: 4, retryAt: aheadH(12) },
+  { id: 'num_15', clientId: 'client_17', e164: '+12125550199', country: 'US', type: 'local', status: 'ended', label: 'نيويورك', boughtAt: ago(120), renewsAt: null, autoRenew: true, record: false, route: { kind: 'staff', mode: 'role' }, autoRecharge: OFF, balance: 0, endedAt: ago(5), endReason: 'فشل دفع التجديد مرتين' },
+];
+
+const PEERS = ['+12125550188', '+13105550123', '+447911123456', '+96891234567', '+971501112233', '+201005556677', '+4915198765432', '+966501234567'];
+const peerCountry = (p: string): string => (p.startsWith('+1') ? 'US' : p.startsWith('+44') ? 'GB' : p.startsWith('+49') ? 'DE' : p.startsWith('+971') ? 'AE' : p.startsWith('+20') ? 'EG' : p.startsWith('+966') ? 'SA' : p.startsWith('+968') ? 'OM' : FALLBACK_CODE);
+const VIA_NOTE: Partial<Record<CallVia, string>> = { voicemail: ' · البريد الصوتي', ivr: ' · القائمة الصوتية', allBusy: ' · جميع الموظفين مشغولون', ai: ' · المساعد الصوتي', ai_test: ' · تجربة المساعد الصوتي' };
 
 function buildNumbers(cfg: PricingConfig): ClientNumber[] {
   const ids = new Set(useAdminStore.getState().clients.map((c) => c.id));
   return SEED_NUMBERS.filter((n) => ids.has(n.clientId)).map((n) => {
-    const c = cfg.countries.find((x) => x.code === n.country)!;
+    const c = countryOf(cfg, n.country);
     const o = c.offers.find((x) => x.type === n.type)!;
-    return { ...n, caps: o.caps, twilioMonthlyUsd: o.twilioMonthlyUsd, marginPct: rentMargin(cfg, c), answeredBy: AI_NUMBER_IDS.has(n.id) ? 'ai' : 'agent' };
+    const { balance: _b, events: _e, ...rest } = n;
+    void _b;
+    void _e;
+    return { ...rest, caps: o.caps, provider: o.provider, monthlyUsd: monthlyPrice(cfg, n.country, n.type), balanceUsd: n.balance };
   });
 }
 
-const PEERS = ['+12125550188', '+13105550123', '+447911123456', '+96891234567', '+971501112233', '+201005556677', '+4915198765432', '+966501234567'];
-const peerCountry = (p: string): string => (p.startsWith('+1') ? 'US' : p.startsWith('+44') ? 'GB' : p.startsWith('+49') ? 'DE' : p.startsWith('+971') ? 'AE' : p.startsWith('+20') ? 'EG' : p.startsWith('+966') ? 'SA' : p.startsWith('+968') ? 'OM' : '*');
-
+/** the log of calls and messages, with the real prices of the client portal; a missed or cancelled call is free */
 function buildCharges(cfg: PricingConfig, numbers: ClientNumber[], voice: VoiceAiConfig): Charge[] {
   const out: Charge[] = [];
-  const assistantPerMin = voiceMinuteCost(voice).total;
-  const assistantClientPerMin = voiceMinutePrice(cfg, voice);
+  const aiCostPerMin = voiceMinuteCost(voice).total;
+  const aiClientPerMin = voiceMinutePrice(cfg, voice);
+  const eventsOf = new Map(SEED_NUMBERS.map((s) => [s.id, s.events ?? 0]));
   numbers
-    .filter((n) => n.status === 'active' || n.status === 'suspended')
+    .filter((n) => isWorking(n.status) || n.status === 'ended')
     .forEach((n) => {
-      const c = cfg.countries.find((x) => x.code === n.country)!;
-      // monthly rent, from the purchase day on
-      for (let d = Date.now() - new Date(n.boughtAt).getTime(); d > -1; d -= 30 * DAY) {
-        const at = new Date(Date.now() - d).toISOString();
-        if (new Date(at).getTime() > Date.now()) continue;
-        out.push({ id: `${n.id}_r_${out.length}`, at, clientId: n.clientId, numberId: n.id, kind: 'rental', country: n.country, twilioUsd: n.twilioMonthlyUsd, clientUsd: withMargin(n.twilioMonthlyUsd, n.marginPct, 2) });
-      }
-      // calls and messages over the last 180 days
+      const c = countryOf(cfg, n.country);
       const r = rng(hash(n.id));
-      const count = 10 + Math.floor(r() * 12);
+      const bought = new Date(n.boughtAt).getTime();
+      const horizon = Math.min(90, Math.max(5, (Date.now() - bought) / DAY));
+      const count = (eventsOf.get(n.id) || 0) || 12 + Math.floor(r() * 12);
       for (let i = 0; i < count; i += 1) {
-        const at = new Date(Date.now() - r() * 180 * DAY).toISOString();
-        if (new Date(at).getTime() < new Date(n.boughtAt).getTime()) continue;
+        const at = new Date(Date.now() - r() * horizon * DAY).toISOString();
+        if (new Date(at).getTime() < bought) continue;
         const peer = PEERS[Math.floor(r() * PEERS.length)];
         const pc = peerCountry(peer);
-        const d = countryOf(cfg, pc);
+        const rate = outboundRate(cfg, pc);
         const x = r();
-        if (x < 0.35 && n.caps.includes('sms')) {
-          out.push({ id: `${n.id}_s${i}`, at, clientId: n.clientId, numberId: n.id, kind: 'sms_out', country: pc, peer, twilioUsd: d.smsTwilioUsd, clientUsd: withMargin(d.smsTwilioUsd, smsMargin(cfg, d)) });
+        const base = { id: `${n.id}_e${i}`, at, clientId: n.clientId, numberId: n.id, peer };
+        if (x < 0.14 && n.caps.includes('sms')) {
+          const cost = (pc === FALLBACK_CODE ? cfg.outbound.sms : (cfg.outbound.destinations.find((d) => d.code === pc) ?? { sms: cfg.outbound.sms }).sms).costUsd;
+          out.push({ ...base, kind: 'sms_out', status: 'delivered', country: pc, providerUsd: cost, clientUsd: rate.sms });
+        } else if (x < 0.22 && n.caps.includes('sms')) {
+          out.push({ ...base, kind: 'sms_in', status: 'delivered', country: n.country, providerUsd: 0, clientUsd: 0 });
         } else if (n.caps.includes('voice')) {
           const sec = 30 + Math.floor(r() * 570);
           const mins = Math.max(1, Math.ceil(sec / 60));
-          const inbound = x < 0.7;
-          const tw = inbound ? c.inboundTwilioPerMinUsd : d.outboundTwilioPerMinUsd;
-          const mg = inbound ? callMargin(cfg, c) : callMargin(cfg, d);
-          const base = { twilioUsd: mins * tw, clientUsd: mins * withMargin(tw, mg) };
-          const withRec = n.record;
-          const recTw = c.recordingTwilioPerMinUsd;
-          const recClient = recordingClient(cfg, c);
-          out.push({
-            id: `${n.id}_c${i}`, at, clientId: n.clientId, numberId: n.id, kind: inbound ? 'call_in' : 'call_out', country: inbound ? n.country : pc, peer, durationSec: sec,
-            twilioUsd: base.twilioUsd + (withRec ? mins * recTw : 0),
-            clientUsd: base.clientUsd + (withRec ? mins * recClient : 0),
-            recording: withRec ? { twilioUsd: mins * recTw, clientUsd: mins * recClient } : undefined,
-          });
+          const rec = n.record;
+          const recCost = cfg.recording.price.costUsd;
+          const recClient = recordingPrice(cfg);
+          if (x < 0.5) {
+            // outbound: only an answered call is charged
+            const roll = r();
+            const status: CallStatus = roll < 0.78 ? 'completed' : roll < 0.9 ? 'missed' : 'cancelled';
+            if (status !== 'completed') {
+              out.push({ ...base, kind: 'call_out', status, country: pc, providerUsd: 0, clientUsd: 0 });
+            } else {
+              const dcost = (cfg.outbound.destinations.find((d) => d.code === pc) ?? cfg.outbound).call.costUsd;
+              out.push({
+                ...base, kind: 'call_out', status, country: pc, durationSec: sec,
+                providerUsd: mins * dcost + (rec ? mins * recCost : 0),
+                clientUsd: mins * rate.call + (rec ? mins * recClient : 0),
+                recording: rec ? { providerUsd: mins * recCost, clientUsd: mins * recClient } : undefined,
+              });
+            }
+          } else {
+            // inbound: the minute is charged by the country of the number; who answered decides the extras
+            const roll = r();
+            const via: CallVia =
+              n.route.kind === 'ai' ? 'ai' : n.route.kind === 'ivr' ? (roll < 0.35 ? 'voicemail' : 'ivr') : roll < 0.78 ? 'staff' : roll < 0.9 ? 'allBusy' : 'staff';
+            const status: CallStatus = via === 'staff' && roll > 0.93 ? 'missed' : 'completed';
+            if (status === 'missed') {
+              out.push({ ...base, kind: 'call_in', status, via, country: n.country, providerUsd: 0, clientUsd: 0 });
+            } else {
+              const lineCost = mins * c.inbound.costUsd;
+              const lineClient = mins * inboundPrice(cfg, n.country);
+              const ai = via === 'ai' ? { minutes: mins, providerUsd: mins * aiCostPerMin, clientUsd: mins * aiClientPerMin } : undefined;
+              out.push({
+                ...base, kind: 'call_in', status, via, country: n.country, durationSec: sec,
+                providerUsd: lineCost + (rec ? mins * recCost : 0),
+                clientUsd: lineClient + (ai?.clientUsd ?? 0) + (rec ? mins * recClient : 0),
+                recording: rec ? { providerUsd: mins * recCost, clientUsd: mins * recClient } : undefined,
+                ai,
+              });
+            }
+          }
         }
       }
-      // the calls the voice assistant answered this month: the line + the assistant (+ the recording)
-      if (n.answeredBy === 'ai' && n.status === 'active' && n.caps.includes('voice')) {
-        const ra = rng(hash(`${n.id}_ai`));
-        const elapsed = Math.max(1, new Date().getDate() - 0.5);
-        for (let i = 0; i < 2; i += 1) {
-          const at = new Date(Date.now() - ra() * elapsed * DAY).toISOString();
-          const peer = PEERS[Math.floor(ra() * PEERS.length)];
-          const sec = 60 + Math.floor(ra() * 330);
-          const mins = Math.max(1, Math.ceil(sec / 60));
-          const lineCost = mins * c.inboundTwilioPerMinUsd;
-          const lineClient = mins * withMargin(c.inboundTwilioPerMinUsd, callMargin(cfg, c));
-          const recTw = n.record ? mins * c.recordingTwilioPerMinUsd : 0;
-          const recClient = n.record ? mins * recordingClient(cfg, c) : 0;
-          const ai = { minutes: mins, providerUsd: mins * assistantPerMin, clientUsd: mins * assistantClientPerMin };
-          out.push({
-            id: `${n.id}_ai${i}`, at, clientId: n.clientId, numberId: n.id, kind: 'ai_call', country: n.country, peer, durationSec: sec,
-            twilioUsd: lineCost + recTw,
-            clientUsd: lineClient + ai.clientUsd + recClient,
-            recording: n.record ? { twilioUsd: recTw, clientUsd: recClient } : undefined,
-            ai,
-          });
-        }
+      // the client tried the assistant from its portal once: the same price as a real call
+      if (n.route.kind === 'ai' && isWorking(n.status) && n.caps.includes('voice')) {
+        const mins = 2;
+        const ai = { minutes: mins, providerUsd: mins * aiCostPerMin, clientUsd: mins * aiClientPerMin };
+        out.push({
+          id: `${n.id}_test`, at: ago(1.5), clientId: n.clientId, numberId: n.id, peer: n.e164, kind: 'call_in', status: 'completed', via: 'ai_test', country: n.country, durationSec: 100,
+          providerUsd: mins * c.inbound.costUsd, clientUsd: mins * inboundPrice(cfg, n.country) + ai.clientUsd, ai,
+        });
       }
     });
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-const SEED_BALANCE_CLIENTS: Record<string, number> = { client_2: 7.34, client_3: 21.9, client_5: 3.2, client_6: 0.09, client_9: 0, client_10: 0, client_11: 0, client_12: 0, client_13: 0, client_14: 0.4 };
+const peerLabel = (p: string): string => `\u2066${p}\u2069`;
 
-export const SEED_BALANCE_SETTINGS: BalanceSettings = { packs: [5, 10, 25, 50] };
+/** the balance of each number: its movements (top-ups and what its calls and messages took) add up to the seeded balance */
+function buildBalanceTx(numbers: ClientNumber[], charges: Charge[]): BalanceTx[] {
+  const out: BalanceTx[] = [];
+  const PACKS = [50, 25, 10, 5];
+  numbers.forEach((n) => {
+    if (n.status === 'pending_docs' || n.status === 'in_review' || n.status === 'pending_payment') return;
+    const mine = charges.filter((c) => c.numberId === n.id && c.clientUsd > 0);
+    mine.forEach((c) => {
+      const mins = c.durationSec ? Math.max(1, Math.ceil(c.durationSec / 60)) : 0;
+      const note =
+        c.kind === 'sms_out'
+          ? `رسالة إلى ${peerLabel(c.peer)}`
+          : c.kind === 'call_out'
+            ? `مكالمة إلى ${peerLabel(c.peer)} — ${mins} د${c.recording ? ' + تسجيل' : ''}`
+            : `مكالمة واردة من ${peerLabel(c.peer)} — ${mins} د${c.recording ? ' + تسجيل' : ''}${c.via ? (VIA_NOTE[c.via] ?? '') : ''}`;
+      out.push({ id: `tx_${c.id}`, at: c.at, clientId: n.clientId, numberId: n.id, kind: c.kind === 'sms_out' ? 'sms' : 'call', usd: -r2(c.clientUsd), note });
+    });
+    const spent = r2(mine.reduce((a, c) => a + r2(c.clientUsd), 0));
+    let left = r2(spent + n.balanceUsd);
+    const first = new Date(n.boughtAt).getTime() + 3600000;
+    let k = 0;
+    // top-ups: packs first, the rest as one free amount (never below the client's minimum of $5)
+    while (left >= 5) {
+      const pack = PACKS.find((p) => left - p >= 5 || left - p === 0) ?? 0;
+      const amount = pack || left;
+      out.push({ id: `tx_${n.id}_up${k}`, at: new Date(first + k * 5 * DAY).toISOString(), clientId: n.clientId, numberId: n.id, kind: 'topup', usd: r2(amount), note: 'شحن رصيد — Visa •••• 4242' });
+      left = r2(left - amount);
+      k += 1;
+    }
+    if (left > 0) out.push({ id: `tx_${n.id}_free`, at: new Date(first + k * 5 * DAY).toISOString(), clientId: n.clientId, numberId: n.id, kind: 'topup', usd: left, note: 'رصيد مجاني من الإدارة' });
+  });
+  return out.sort((a, b) => b.at.localeCompare(a.at));
+}
+
+/** the monthly card payments (reports): from the purchase day, every 30 days */
+function buildPayments(cfg: PricingConfig, numbers: ClientNumber[]): Payment[] {
+  const out: Payment[] = [];
+  numbers
+    .filter((n) => isWorking(n.status) || n.status === 'ended')
+    .forEach((n) => {
+      const o = countryOf(cfg, n.country).offers.find((x) => x.type === n.type);
+      const end = n.status === 'ended' && n.endedAt ? new Date(n.endedAt).getTime() : Date.now();
+      for (let t = new Date(n.boughtAt).getTime(), i = 0; t <= end && i < 12; t += 30 * DAY, i += 1) {
+        out.push({ id: `${n.id}_pay${i}`, at: new Date(t).toISOString(), clientId: n.clientId, numberId: n.id, usd: n.monthlyUsd, costUsd: o?.price.costUsd ?? 0 });
+      }
+    });
+  return out.sort((a, b) => b.at.localeCompare(a.at));
+}
+
+export const SEED_BALANCE_SETTINGS: BalanceSettings = { packs: [5, 10, 25, 50], minUsd: 5, maxUsd: 500, lowUsd: 2 };
+export const SEED_RENEWAL: RenewalSettings = { noticeDays: [5, 3], chargeHoursBefore: 48, retryAfterHours: 24 };
+const SEED_INTERNAL: InternalCalls = { monthlyUsd: 1, turnCostPerGbUsd: 0.4 };
+const SEED_INTERNAL_CLIENTS: Record<string, InternalCallsClient> = {
+  client_2: { state: 'active', until: ahead(18), autoRenew: true },
+  client_3: { state: 'active', until: ahead(9), autoRenew: true },
+  client_5: { state: 'active', until: ahead(4), autoRenew: false },
+  client_6: { state: 'failed', until: ago(1), autoRenew: true },
+};
 
 const SEED_TWILIO: TwilioConfig = {
   sidLast4: '9c3e',
@@ -418,6 +683,17 @@ const SEED_TWILIO: TwilioConfig = {
   smsWebhook: 'https://api.qhub.chat/telephony/twilio/sms',
   statusWebhook: 'https://api.qhub.chat/telephony/twilio/status',
 };
+const SEED_TELNYX: TelnyxConfig = {
+  apiKeyLast4: 'a91c',
+  publicKeyLast4: '77e2',
+  connectionId: '2931840562017384995',
+  messagingProfileId: '40017c3a-5b1e-4f6d-9a2e-8e3b1c7d90aa',
+  outboundVoiceProfileId: '2931841037582206911',
+  connected: true,
+  lastTest: ago(2),
+  voiceWebhook: 'https://api.qhub.chat/telephony/telnyx/voice',
+  smsWebhook: 'https://api.qhub.chat/telephony/telnyx/sms',
+};
 
 /* ------------------------------ store ------------------------------ */
 
@@ -425,6 +701,10 @@ let seq = 100;
 const nid = (p: string): string => `${p}_${++seq}`;
 
 export interface VoiceResult {
+  ok: boolean;
+  message?: string;
+}
+export interface Result {
   ok: boolean;
   message?: string;
 }
@@ -442,19 +722,87 @@ export const isLastVisibleVoice = (voices: VoiceItem[], dialects: Record<Dialect
 export const lastVisibleVoiceMessage = (d: Dialect): string => `هذا آخر صوت ظاهر للهجة ${DIALECT_LABEL[d]} المفعّلة. أضف صوتًا آخر لها أو أوقف اللهجة أولًا.`;
 
 /** how many numbers (and clients) the voice assistant answers right now */
-export function voiceImpact(numbers: { clientId: string; status: NumberStatus; answeredBy: 'agent' | 'ai' }[]): { numbers: number; clients: number } {
-  const on = numbers.filter((n) => n.answeredBy === 'ai' && (n.status === 'active' || n.status === 'suspended'));
+export function voiceImpact(numbers: { clientId: string; status: NumberStatus; route: Route }[]): { numbers: number; clients: number } {
+  const on = numbers.filter((n) => n.route.kind === 'ai' && isWorking(n.status));
   return { numbers: on.length, clients: new Set(on.map((n) => n.clientId)).size };
 }
+
+/** the 4 states of the voice assistant at the client, with the client's own words */
+export type VoiceAvailability = 'available' | 'plan' | 'off' | 'suspended';
+export const VOICE_AVAILABILITY_LABEL: Record<VoiceAvailability, string> = {
+  available: 'متاح',
+  plan: 'المساعد الصوتي غير متاح في باقتك',
+  off: 'المساعد الصوتي غير متاح حاليًا',
+  suspended: 'أوقفته الإدارة',
+};
+export function voiceAvailability(v: Pick<VoiceAiConfig, 'enabled' | 'allowedPlans'>, planTier: PlanTier | undefined, stopped: boolean): VoiceAvailability {
+  if (!v.enabled) return 'off';
+  if (!planTier || !v.allowedPlans.includes(planTier)) return 'plan';
+  if (stopped) return 'suspended';
+  return 'available';
+}
+
+export interface UpcomingRenewal {
+  number: ClientNumber;
+  /** when the card is charged: `chargeHoursBefore` before the renewal */
+  chargeAt: string;
+  renewAt: string;
+  status: 'active' | 'payment_failed';
+}
+
+/** the renewals of the next `days` days: the numbers still working whose renewal falls inside the window */
+export function upcomingRenewals(numbers: ClientNumber[], renewal: RenewalSettings, days = 7): UpcomingRenewal[] {
+  const to = Date.now() + days * DAY;
+  return numbers
+    .filter((n) => isWorking(n.status) && n.renewsAt && new Date(n.renewsAt).getTime() <= to)
+    .map((n) => ({ number: n, renewAt: n.renewsAt as string, chargeAt: new Date(new Date(n.renewsAt as string).getTime() - renewal.chargeHoursBefore * HOUR).toISOString(), status: n.status as 'active' | 'payment_failed' }))
+    .sort((a, b) => a.chargeAt.localeCompare(b.chargeAt));
+}
+
+/** the validation of the renewal card, with the exact rules of the prompt */
+export function renewalError(r: RenewalSettings): string | null {
+  const [a, b] = r.noticeDays;
+  const int = (v: number): boolean => Number.isInteger(v);
+  if (!int(a) || !int(b) || a < 1 || a > 10 || b < 1 || b > 10) return 'أيام التذكير أرقام صحيحة من 1 إلى 10';
+  if (a <= b) return 'يوم التذكير الأول أكبر من الثاني';
+  if (!int(r.chargeHoursBefore) || r.chargeHoursBefore < 24 || r.chargeHoursBefore > 96) return 'خصم البطاقة من 24 إلى 96 ساعة قبل التجديد';
+  if (b <= r.chargeHoursBefore / 24) return 'يوم التذكير الأخير يسبق الخصم من البطاقة، فاجعله أكبر من مدة الخصم بالأيام';
+  if (!int(r.retryAfterHours) || r.retryAfterHours <= 0 || r.retryAfterHours >= r.chargeHoursBefore) return 'المحاولة الثانية بعد أكثر من صفر وأقل من مدة الخصم بالساعات';
+  return null;
+}
+
+/** the validation of «إعدادات الرصيد» */
+export function balanceSettingsError(s: BalanceSettings): string | null {
+  if (!Number.isFinite(s.minUsd) || s.minUsd <= 0) return 'أقل مبلغ شحن أكبر من صفر';
+  if (!Number.isFinite(s.maxUsd) || s.maxUsd <= s.minUsd) return 'أعلى مبلغ شحن أكبر من الأقل';
+  if (s.packs.length < 1 || s.packs.length > MAX_PACKS) return `باقات الشحن من 1 إلى ${MAX_PACKS}`;
+  if (s.packs.some((p) => !Number.isFinite(p) || p <= 0)) return 'مبلغ الباقة أكبر من صفر';
+  if (new Set(s.packs).size !== s.packs.length) return 'لا تكرّر مبلغ باقة';
+  if (s.packs.some((p) => p < s.minUsd || p > s.maxUsd)) return `مبلغ الباقة بين ${s.minUsd} و${s.maxUsd}`;
+  if (!Number.isFinite(s.lowUsd) || s.lowUsd < 0.5 || s.lowUsd > 50) return 'حدّ «على وشك النفاد» من 0.5 إلى 50 دولار';
+  return null;
+}
+
+/** the validation of the internal calls price: 0.10 to 100 USD with 2 decimals at most */
+export const internalPriceOk = (v: number): boolean => Number.isFinite(v) && v >= 0.1 && v <= 100 && Math.abs(Math.round(v * 100) / 100 - v) < 1e-9;
 
 interface State {
   pricing: PricingConfig;
   numbers: ClientNumber[];
   charges: Charge[];
-  balances: Record<string, number>;
+  /** the movements of the balance of each number (top-ups, calls, messages) */
   balanceTx: BalanceTx[];
+  /** the monthly card payments of the subscriptions (not balance movements) */
+  payments: Payment[];
+  /** the documents per client and country */
+  docRecords: DocRecord[];
   balanceSettings: BalanceSettings;
+  renewal: RenewalSettings;
+  internalCalls: InternalCalls;
+  /** who subscribed to the internal calls (the client alone decides; the admin only reads) */
+  internalClients: Record<string, InternalCallsClient>;
   twilio: TwilioConfig;
+  telnyx: TelnyxConfig;
   /** the voice assistant (AI): ElevenLabs account, voices, dialects, limits (see voiceAiData.ts for what the client portal reads) */
   voiceAi: VoiceAiConfig;
   /** clients whose assistant the admin stopped; they see «أوقفته الإدارة» and cannot turn it back on */
@@ -476,17 +824,25 @@ interface State {
   voiceStopClient: (clientId: string, reason: string) => void;
   voiceResumeClient: (clientId: string) => void;
 
+  /** saves the margins, the fixed prices, the availability switches and the providers; the provider COSTS never change here */
   savePricing: (next: PricingConfig) => string;
-  syncTwilioPrices: () => number;
+  /** «تحديث الأسعار»: pulls the providers' costs (simulated); returns how many prices changed */
+  syncProviderPrices: () => number;
   updateTwilio: (sid: string, token: string) => void;
   testTwilio: () => Promise<{ ok: boolean; ms: number; message: string }>;
-  /** pulls the documents' review status from Twilio (Twilio reviews them, not the admin); returns how many numbers changed */
+  updateTelnyx: (v: { apiKey: string; publicKey: string; connectionId: string; messagingProfileId: string; outboundVoiceProfileId: string }) => Result;
+  testTelnyx: () => Promise<{ ok: boolean; ms: number; message: string }>;
+  /** pulls the review status of the documents from the provider (the provider reviews them, never the admin) */
   syncDocs: () => number;
-  suspend: (numberId: string, reason: string) => void;
-  reactivate: (numberId: string) => void;
-  release: (numberId: string, reason: string) => void;
-  giftCredit: (clientId: string, usd: number, reason: string) => void;
-  saveBalanceSettings: (next: BalanceSettings) => void;
+  /** the admin opens one document file: it is logged */
+  openDoc: (recordId: string, key: DocKey) => void;
+  /** ends the subscription of ONE number for good: reason of 5 characters at least, no refund */
+  endNumber: (numberId: string, reason: string) => Result;
+  /** adds free balance to ONE number (1 to 500 USD) */
+  giftCredit: (numberId: string, usd: number, reason: string) => Result;
+  saveBalanceSettings: (next: BalanceSettings) => Result;
+  saveRenewal: (next: RenewalSettings) => Result;
+  setInternalCallsPrice: (usd: number) => Result;
 }
 
 export const useNumbersAdminStore = create<State>((set, get) => {
@@ -511,8 +867,8 @@ export const useNumbersAdminStore = create<State>((set, get) => {
   };
 
   const numbers = buildNumbers(SEED_PRICING);
-  const balances = Object.fromEntries(Object.entries(SEED_BALANCE_CLIENTS).filter(([id]) => numbers.some((n) => n.clientId === id)));
   const voiceSeed = SEED_VOICE_AI(ago);
+  const charges = buildCharges(SEED_PRICING, numbers, voiceSeed);
 
   const vset = (fn: (v: VoiceAiConfig) => VoiceAiConfig): void => set((s) => ({ voiceAi: fn(s.voiceAi) }));
   const visibleIn = (voices: VoiceItem[], d: Dialect): VoiceItem[] => voices.filter((v) => v.dialect === d && v.visible);
@@ -524,77 +880,128 @@ export const useNumbersAdminStore = create<State>((set, get) => {
   const lastVisible = isLastVisibleVoice;
   const lastVisibleMsg = lastVisibleVoiceMessage;
 
+  /** the same cell, keeping its provider cost (read-only) and taking the admin's choices */
+  const mergeCell = (old: PriceCell, next: PriceCell): PriceCell => ({
+    costUsd: old.costUsd,
+    mode: next.mode === 'fixed' && next.fixedUsd !== null && next.fixedUsd > 0 ? 'fixed' : 'margin',
+    fixedUsd: next.fixedUsd !== null && next.fixedUsd > 0 ? next.fixedUsd : null,
+    marginPct: next.marginPct,
+  });
+  const mergeCountry = (old: CountryPricing, next: CountryPricing | undefined): CountryPricing => {
+    if (!next) return old;
+    return {
+      ...old,
+      available: next.available,
+      inbound: mergeCell(old.inbound, next.inbound),
+      offers: old.offers.map((o) => {
+        const n = next.offers.find((x) => x.type === o.type);
+        return n ? { ...o, enabled: n.enabled, provider: n.provider, price: mergeCell(o.price, n.price) } : o;
+      }),
+    };
+  };
+
   return {
     pricing: SEED_PRICING,
     numbers,
-    charges: buildCharges(SEED_PRICING, numbers, voiceSeed),
+    charges,
+    payments: buildPayments(SEED_PRICING, numbers),
+    docRecords: SEED_DOCS.filter((d) => useAdminStore.getState().clients.some((c) => c.id === d.clientId)),
     voiceAi: voiceSeed,
     voiceStops: {},
-    balances,
-    balanceTx: [
-      { id: 'tx1', at: ago(41), clientId: 'client_2', kind: 'topup', usd: 25, note: 'شحن رصيد — Visa •••• 4242' },
-      { id: 'tx2', at: ago(12), clientId: 'client_3', kind: 'topup', usd: 50, note: 'شحن رصيد — Mastercard •••• 1188' },
-      { id: 'tx3', at: ago(5), clientId: 'client_6', kind: 'gift', usd: 10, note: 'رصيد مجاني: تعويض عن انقطاع' },
-    ],
+    balanceTx: buildBalanceTx(numbers, charges),
     balanceSettings: SEED_BALANCE_SETTINGS,
+    renewal: SEED_RENEWAL,
+    internalCalls: SEED_INTERNAL,
+    internalClients: Object.fromEntries(Object.entries(SEED_INTERNAL_CLIENTS).filter(([id]) => useAdminStore.getState().clients.some((c) => c.id === id))),
     twilio: SEED_TWILIO,
+    telnyx: SEED_TELNYX,
 
     savePricing: (next) => {
       const badPct = (v: number | null): boolean => v !== null && (!Number.isFinite(v) || v < 0 || v > 1000);
+      const badCell = (c: PriceCell): boolean => badPct(c.marginPct) || (c.fixedUsd !== null && (!Number.isFinite(c.fixedUsd) || c.fixedUsd <= 0 || c.fixedUsd > 10000)) || (c.mode === 'fixed' && c.fixedUsd === null);
+      const allCells = (): PriceCell[] => {
+        const rows = [next.defaultCountry, ...next.countries];
+        return [
+          ...rows.flatMap((c) => [c.inbound, ...c.offers.map((o) => o.price)]),
+          next.recording.price, next.outbound.call, next.outbound.sms,
+          ...next.outbound.destinations.flatMap((d) => [d.call, d.sms]),
+        ];
+      };
       const days = next.recording.retentionDays;
-      const invalid =
-        Object.values(next.margins).some(badPct) ||
-        !Number.isInteger(days) || days < 1 || days > 365 ||
-        next.countries.some((c) => Object.values(c.margins).some(badPct));
+      const invalid = Object.values(next.margins).some((m) => badPct(m)) || !Number.isInteger(days) || days < 1 || days > 365 || allCells().some(badCell);
       if (invalid) return '';
       const old = get().pricing;
-      // Twilio's prices are read-only: only the margins and the retention come from the form
       const merged: PricingConfig = {
         ...old,
         margins: { ...next.margins },
-        recording: { retentionDays: days },
-        countries: old.countries.map((c) => ({ ...c, margins: { ...(next.countries.find((x) => x.code === c.code)?.margins ?? c.margins) } })),
+        recording: { price: mergeCell(old.recording.price, next.recording.price), retentionDays: days },
+        defaultCountry: mergeCountry(old.defaultCountry, next.defaultCountry),
+        countries: old.countries.map((c) => mergeCountry(c, next.countries.find((x) => x.code === c.code))),
+        outbound: {
+          call: mergeCell(old.outbound.call, next.outbound.call),
+          sms: mergeCell(old.outbound.sms, next.outbound.sms),
+          destinations: old.outbound.destinations.map((d) => {
+            const n = next.outbound.destinations.find((x) => x.code === d.code);
+            return n ? { ...d, call: mergeCell(d.call, n.call), sms: mergeCell(d.sms, n.sms) } : d;
+          }),
+        },
       };
-      const LABEL: Record<MarginKey, string> = { rent: 'الأرقام', call: 'الدقيقة', sms: 'الرسالة', recording: 'التسجيل', voiceAi: 'المساعد الصوتي' };
-      const keys = Object.keys(LABEL) as MarginKey[];
-      const countryKeys = keys.filter((k): k is CountryMarginKey => k !== 'voiceAi');
+      const LABEL: Record<MarginKey, string> = { rent: 'الاشتراك الشهري', call: 'الدقيقة', sms: 'الرسالة', recording: 'التسجيل', voiceAi: 'المساعد الصوتي' };
       const parts: string[] = [];
-      keys.forEach((k) => {
+      (Object.keys(LABEL) as MarginKey[]).forEach((k) => {
         if (old.margins[k] !== merged.margins[k]) parts.push(`المكسب الافتراضي (${LABEL[k]}): ${old.margins[k]}% → ${merged.margins[k]}%`);
       });
       if (old.recording.retentionDays !== merged.recording.retentionDays) parts.push(`مدة حفظ التسجيل ${old.recording.retentionDays} → ${merged.recording.retentionDays} يومًا`);
-      merged.countries.forEach((c) => {
-        const o = old.countries.find((x) => x.code === c.code);
+      const cellDiff = (what: string, a: PriceCell, b: PriceCell): void => {
+        if (a.mode !== b.mode || a.fixedUsd !== b.fixedUsd) parts.push(`${what}: ${b.mode === 'fixed' ? `سعر ثابت $${b.fixedUsd}` : 'رجع إلى التكلفة + المكسب'}`);
+        else if (a.marginPct !== b.marginPct) parts.push(`${what}: مكسب ${a.marginPct ?? 'الافتراضي'} → ${b.marginPct ?? 'الافتراضي'}`);
+      };
+      cellDiff('التسجيل', old.recording.price, merged.recording.price);
+      cellDiff('الدقيقة الصادرة (الموحّد)', old.outbound.call, merged.outbound.call);
+      cellDiff('الرسالة الصادرة (الموحّد)', old.outbound.sms, merged.outbound.sms);
+      merged.outbound.destinations.forEach((d, i) => {
+        cellDiff(`${d.nameAr} · دقيقة صادرة`, old.outbound.destinations[i].call, d.call);
+        cellDiff(`${d.nameAr} · رسالة صادرة`, old.outbound.destinations[i].sms, d.sms);
+      });
+      [merged.defaultCountry, ...merged.countries].forEach((c) => {
+        const o = c.code === FALLBACK_CODE ? old.defaultCountry : old.countries.find((x) => x.code === c.code);
         if (!o) return;
-        countryKeys.forEach((k) => {
-          if (o.margins[k] !== c.margins[k]) parts.push(`${c.nameAr}: مكسب ${LABEL[k]} ${o.margins[k] ?? 'الافتراضي'} → ${c.margins[k] ?? 'الافتراضي'}`);
+        if (o.available !== c.available) parts.push(`${c.nameAr}: ${c.available ? 'متاحة للبيع' : 'أُوقف البيع'}`);
+        cellDiff(`${c.nameAr} · الدقيقة الواردة`, o.inbound, c.inbound);
+        c.offers.forEach((of, i) => {
+          const oo = o.offers[i];
+          if (oo.enabled !== of.enabled) parts.push(`${c.nameAr} · ${TYPE_LABEL[of.type]}: ${of.enabled ? 'متاح للبيع' : 'أُوقف البيع'}`);
+          if (oo.provider !== of.provider) parts.push(`${c.nameAr} · ${TYPE_LABEL[of.type]}: المزوّد ${PROVIDER_LABEL[oo.provider]} → ${PROVIDER_LABEL[of.provider]}`);
+          cellDiff(`${c.nameAr} · ${TYPE_LABEL[of.type]}`, oo.price, of.price);
         });
       });
       set({ pricing: merged });
       const details = parts.length ? parts.slice(0, 12).join(' · ') + (parts.length > 12 ? ` · و${parts.length - 12} تعديلات أخرى` : '') : 'حفظ بدون تغيير';
-      logActivity('numbers_pricing_updated', { target: 'نسب المكسب', details: `${details} (يسري على كل دفع جديد لـ Twilio)` });
+      logActivity('numbers_pricing_updated', { target: 'الأسعار والمكسب', details: `${details} (يسري على كل دفعة جديدة)` });
       return details;
     },
 
-    syncTwilioPrices: () => {
-      // simulated pull from Twilio's pricing API: its prices move slightly, the margins are never touched
+    syncProviderPrices: () => {
+      // simulated pull from the providers' price lists: their costs move slightly, the margins and the fixed prices are never touched
       const cfg = get().pricing;
       const r = rng(hash(String(Math.floor(Date.now() / DAY))));
-      const nudge = (v: number): number => Math.round(v * (1 + (r() - 0.5) * 0.06) * 10000) / 10000;
       let changed = 0;
+      const nudge = (v: number, dec = 4): number => {
+        changed += 1;
+        const f = 10 ** dec;
+        return Math.round(v * (1 + (r() - 0.5) * 0.06) * f) / f;
+      };
+      const nc = (c: PriceCell, dec = 4): PriceCell => (c.costUsd > 0 ? { ...c, costUsd: nudge(c.costUsd, dec) } : c);
+      const nCountry = (c: CountryPricing): CountryPricing => ({ ...c, inbound: nc(c.inbound), offers: c.offers.map((o) => ({ ...o, price: nc(o.price, 2) })) });
       const next: PricingConfig = {
         ...cfg,
-        countries: cfg.countries.map((c) => ({
-          ...c,
-          inboundTwilioPerMinUsd: c.inboundTwilioPerMinUsd ? (changed += 1, nudge(c.inboundTwilioPerMinUsd)) : 0,
-          outboundTwilioPerMinUsd: (changed += 1, nudge(c.outboundTwilioPerMinUsd)),
-          smsTwilioUsd: (changed += 1, nudge(c.smsTwilioUsd)),
-          recordingTwilioPerMinUsd: (changed += 1, nudge(c.recordingTwilioPerMinUsd)),
-          offers: c.offers.map((o) => ((changed += 1), { ...o, twilioMonthlyUsd: Math.round(nudge(o.twilioMonthlyUsd) * 100) / 100 })),
-        })),
+        recording: { ...cfg.recording, price: nc(cfg.recording.price) },
+        defaultCountry: nCountry(cfg.defaultCountry),
+        countries: cfg.countries.map(nCountry),
+        outbound: { call: nc(cfg.outbound.call), sms: nc(cfg.outbound.sms), destinations: cfg.outbound.destinations.map((d) => ({ ...d, call: nc(d.call), sms: nc(d.sms) })) },
       };
       set((s) => ({ pricing: next, twilio: { ...s.twilio, lastPricingSync: new Date().toISOString() } }));
-      logActivity('numbers_prices_synced', { target: 'أسعار Twilio', details: `تحديث ${changed} سعرًا من Twilio (واجهة الأسعار)، ولم تتغيّر نسب المكسب` });
+      logActivity('numbers_prices_synced', { target: 'أسعار المزوّدين', details: `تحديث ${changed} سعرًا من المزوّدين، ولم تتغيّر نسب المكسب ولا الأسعار الثابتة` });
       return changed;
     },
 
@@ -613,50 +1020,116 @@ export const useNumbersAdminStore = create<State>((set, get) => {
         }, 600);
       }),
 
-    syncDocs: () => {
-      const pending = get().numbers.filter((n) => n.status === 'in_review');
-      if (pending.length === 0) return 0;
-      set((st) => ({
-        numbers: st.numbers.map((n) => (n.status === 'in_review' ? { ...n, status: 'pending_payment' as const, docs: n.docs.map((d) => ({ ...d, status: 'approved' as const })), rejectReason: undefined } : n)),
+    updateTelnyx: (v) => {
+      const key = v.apiKey.trim();
+      const pub = v.publicKey.trim();
+      if (key && (!key.startsWith('KEY') || key.length < 16)) return { ok: false, message: 'مفتاح Telnyx يبدأ بـ KEY وطوله 16 حرفًا على الأقل' };
+      if (pub && pub.length < 16) return { ok: false, message: 'المفتاح العام طوله 16 حرفًا على الأقل' };
+      const ids = [v.connectionId, v.messagingProfileId, v.outboundVoiceProfileId].map((x) => x.trim());
+      if (ids.some((x) => x.length < 6)) return { ok: false, message: 'معرّفات Connection وMessaging Profile وOutbound Voice Profile مطلوبة' };
+      set((s) => ({
+        telnyx: {
+          ...s.telnyx,
+          apiKeyLast4: key ? key.slice(-4) : s.telnyx.apiKeyLast4,
+          publicKeyLast4: pub ? pub.slice(-4) : s.telnyx.publicKeyLast4,
+          connectionId: ids[0],
+          messagingProfileId: ids[1],
+          outboundVoiceProfileId: ids[2],
+          connected: true,
+          lastTest: null,
+        },
       }));
-      logActivity('numbers_docs_synced', { target: 'مستندات الأرقام', details: `Twilio اعتمدت مستندات ${pending.length} رقم، وهي بانتظار دفع العملاء للشهر الأول` });
+      logActivity('numbers_telnyx_updated', { target: 'حساب Telnyx', details: `تحديث ${[key && 'مفتاح API', pub && 'المفتاح العام', 'المعرّفات'].filter(Boolean).join(' و ')} (بدون المفاتيح)` });
+      return { ok: true };
+    },
+
+    testTelnyx: () =>
+      new Promise((resolve) => {
+        const ms = 240 + (hash('telnyx') % 280);
+        window.setTimeout(() => {
+          const ok = get().telnyx.connected;
+          if (ok) set((s) => ({ telnyx: { ...s.telnyx, lastTest: new Date().toISOString() } }));
+          resolve({ ok, ms, message: ok ? 'الاتصال بحساب Telnyx سليم' : 'بيانات Telnyx غير صحيحة' });
+        }, 600);
+      }),
+
+    syncDocs: () => {
+      const pending = get().docRecords.filter((d) => d.status === 'in_review');
+      if (pending.length === 0) return 0;
+      // the provider answered: the records move to approved, and the numbers of that client in that country wait for the payment
+      set((st) => ({
+        docRecords: st.docRecords.map((d) => (d.status === 'in_review' ? { ...d, status: 'approved' as const, reason: undefined } : d)),
+        numbers: st.numbers.map((n) => (n.status === 'in_review' && pending.some((d) => d.clientId === n.clientId && d.country === n.country) ? { ...n, status: 'pending_payment' as const } : n)),
+      }));
+      logActivity('numbers_docs_synced', { target: 'مستندات الأرقام', details: `المزوّد اعتمد مستندات ${pending.length} عميل/دولة، وأرقامها بانتظار دفع العملاء للشهر الأول` });
       return pending.length;
     },
-    suspend: (numberId, reason) => {
-      if (get().numbers.find((x) => x.id === numberId)?.status !== 'active') return;
-      const n = patchNumber(numberId, (x) => ({ ...x, status: 'suspended', hold: { reason, at: new Date().toISOString(), by: actor() } }));
-      if (n) logActivity('numbers_suspended', { clientId: n.clientId, target: n.e164, details: `تعليق رقم ${clientName(n.clientId)} · السبب: ${reason}` });
+
+    openDoc: (recordId, key) => {
+      const d = get().docRecords.find((x) => x.id === recordId);
+      const f = d?.files.find((x) => x.key === key);
+      if (!d || !f) return;
+      logActivity('numbers_doc_opened', { clientId: d.clientId, target: clientName(d.clientId), details: `فتح مستند «${DOC_LABEL[key]}» (${f.file}) للدولة ${COUNTRY_NAME[d.country] ?? d.country}` });
     },
-    reactivate: (numberId) => {
-      if (get().numbers.find((x) => x.id === numberId)?.status !== 'suspended') return;
-      const n = patchNumber(numberId, (x) => {
-        const { hold: _h, ...rest } = x;
-        void _h;
-        return { ...rest, status: 'active' as const };
-      });
-      if (n) logActivity('numbers_reactivated', { clientId: n.clientId, target: n.e164, details: `إعادة تفعيل رقم ${clientName(n.clientId)}` });
-    },
-    release: (numberId, reason) => {
+
+    endNumber: (numberId, reason) => {
+      const why = reason.trim();
       const cur = get().numbers.find((x) => x.id === numberId);
-      if (!cur || cur.status === 'released') return;
-      const n = patchNumber(numberId, (x) => ({ ...x, status: 'released', renewsAt: null }));
-      if (n) logActivity('numbers_released', { clientId: n.clientId, target: n.e164, details: `إلغاء رقم ${clientName(n.clientId)} · السبب: ${reason}` });
+      if (!cur) return { ok: false, message: 'الرقم غير موجود' };
+      if (cur.status === 'ended') return { ok: false, message: 'اشتراك هذا الرقم منتهٍ بالفعل' };
+      if (why.length < 5) return { ok: false, message: 'اكتب السبب (5 أحرف على الأقل)' };
+      const n = patchNumber(numberId, (x) => ({ ...x, status: 'ended', renewsAt: null, retryAt: undefined, autoRenew: false, endedAt: new Date().toISOString(), endReason: why }));
+      if (n) logActivity('numbers_ended', { clientId: n.clientId, target: n.e164, details: `إنهاء اشتراك رقم ${clientName(n.clientId)} نهائيًا وبدون استرداد · السبب: ${why}` });
+      return { ok: true };
     },
-    giftCredit: (clientId, usd, reason) => {
-      if (!Number.isFinite(usd) || usd <= 0 || usd > 500) return;
+    giftCredit: (numberId, usd, reason) => {
+      const why = reason.trim();
+      const cur = get().numbers.find((x) => x.id === numberId);
+      if (!cur) return { ok: false, message: 'الرقم غير موجود' };
+      if (!Number.isFinite(usd) || usd < 1 || usd > 500) return { ok: false, message: 'المبلغ من 1 إلى 500 دولار' };
+      if (why.length < 5) return { ok: false, message: 'اكتب السبب (5 أحرف على الأقل)' };
+      if (cur.status === 'ended') return { ok: false, message: 'اشتراك هذا الرقم منتهٍ' };
+      const amount = Math.round(usd * 100) / 100;
       set((s) => ({
-        balances: { ...s.balances, [clientId]: Math.round(((s.balances[clientId] ?? 0) + usd) * 100) / 100 },
-        balanceTx: [{ id: nid('tx'), at: new Date().toISOString(), clientId, kind: 'gift', usd, note: `رصيد مجاني: ${reason}` }, ...s.balanceTx],
+        numbers: s.numbers.map((n) => (n.id === numberId ? { ...n, balanceUsd: Math.round((n.balanceUsd + amount) * 100) / 100 } : n)),
+        balanceTx: [{ id: nid('tx'), at: new Date().toISOString(), clientId: cur.clientId, numberId, kind: 'topup', usd: amount, note: 'رصيد مجاني من الإدارة' }, ...s.balanceTx],
       }));
-      logActivity('numbers_gift_credit', { clientId, target: clientName(clientId), details: `إضافة $${usd} رصيد اتصالات مجاني · السبب: ${reason}` });
+      logActivity('numbers_gift_credit', { clientId: cur.clientId, target: cur.e164, details: `إضافة $${amount} رصيد مجاني لرقم ${clientName(cur.clientId)} · السبب: ${why}` });
+      return { ok: true };
     },
     saveBalanceSettings: (next) => {
-      const packs = [...next.packs];
-      const valid = packs.length >= 1 && packs.length <= MAX_PACKS && packs.every((p) => Number.isFinite(p) && p > 0) && new Set(packs).size === packs.length;
-      if (!valid) return;
-      packs.sort((a, b) => a - b);
-      set({ balanceSettings: { packs } });
-      logActivity('numbers_balance_settings', { target: 'رصيد الاتصالات', details: `باقات الشحن: ${packs.map((p) => `$${p}`).join('، ')}` });
+      const packs = [...next.packs].sort((a, b) => a - b);
+      const clean: BalanceSettings = { packs, minUsd: next.minUsd, maxUsd: next.maxUsd, lowUsd: next.lowUsd };
+      const bad = balanceSettingsError(clean);
+      if (bad) return { ok: false, message: bad };
+      const old = get().balanceSettings;
+      set({ balanceSettings: clean });
+      const parts: string[] = [];
+      if (JSON.stringify(old.packs) !== JSON.stringify(packs)) parts.push(`باقات الشحن: ${packs.map((p) => `$${p}`).join('، ')}`);
+      if (old.minUsd !== clean.minUsd) parts.push(`أقل شحن $${old.minUsd} → $${clean.minUsd}`);
+      if (old.maxUsd !== clean.maxUsd) parts.push(`أعلى شحن $${old.maxUsd} → $${clean.maxUsd}`);
+      if (old.lowUsd !== clean.lowUsd) parts.push(`حدّ «على وشك النفاد» $${old.lowUsd} → $${clean.lowUsd}`);
+      logActivity('numbers_balance_settings', { target: 'إعدادات رصيد الأرقام', details: parts.join(' · ') || 'حفظ بدون تغيير' });
+      return { ok: true };
+    },
+    saveRenewal: (next) => {
+      const bad = renewalError(next);
+      if (bad) return { ok: false, message: bad };
+      const old = get().renewal;
+      set({ renewal: { noticeDays: [...next.noticeDays] as [number, number], chargeHoursBefore: next.chargeHoursBefore, retryAfterHours: next.retryAfterHours } });
+      const parts: string[] = [];
+      if (old.noticeDays.join() !== next.noticeDays.join()) parts.push(`أيام التذكير ${old.noticeDays.join(' و')} → ${next.noticeDays.join(' و')}`);
+      if (old.chargeHoursBefore !== next.chargeHoursBefore) parts.push(`خصم البطاقة ${old.chargeHoursBefore} → ${next.chargeHoursBefore} ساعة قبل التجديد`);
+      if (old.retryAfterHours !== next.retryAfterHours) parts.push(`المحاولة الثانية بعد ${old.retryAfterHours} → ${next.retryAfterHours} ساعة`);
+      logActivity('numbers_renewal_settings', { target: 'التجديد الشهري', details: parts.join(' · ') || 'حفظ بدون تغيير' });
+      return { ok: true };
+    },
+    setInternalCallsPrice: (usd) => {
+      if (!internalPriceOk(usd)) return { ok: false, message: INTERNAL_PRICE_ERROR };
+      const old = get().internalCalls.monthlyUsd;
+      set((s) => ({ internalCalls: { ...s.internalCalls, monthlyUsd: usd } }));
+      logActivity('internal_calls.price.update', { target: 'المكالمات الداخلية', details: `الاشتراك الشهري $${old} → $${usd} (يطبَّق على التجديد القادم لكل عميل)` });
+      return { ok: true };
     },
 
     /* ----------------------- voice assistant (AI) ----------------------- */
@@ -856,12 +1329,24 @@ export const usd = (n: number, max = 2): string => `$${n.toLocaleString('en-US',
 /** per-minute and per-message prices need more decimals */
 export const usd4 = (n: number): string => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 
+/** the revenue and the cost of the calls and messages inside a period (the subscriptions are in `paymentTotals`) */
 export function monthTotals(charges: Charge[], from: number, to: number): { revenue: number; cost: number } {
   return charges.filter((c) => {
     const t = new Date(c.at).getTime();
     return t >= from && t < to;
   }).reduce((a, c) => ({ revenue: a.revenue + c.clientUsd, cost: a.cost + chargeCost(c) }), { revenue: 0, cost: 0 });
 }
+
+/** the monthly subscriptions paid by card inside a period */
+export function paymentTotals(payments: Payment[], from: number, to: number): { revenue: number; cost: number; count: number } {
+  return payments.filter((p) => {
+    const t = new Date(p.at).getTime();
+    return t >= from && t < to;
+  }).reduce((a, p) => ({ revenue: a.revenue + p.usd, cost: a.cost + p.costUsd, count: a.count + 1 }), { revenue: 0, cost: 0, count: 0 });
+}
+
+/** the sum of the balances of the numbers that still exist */
+export const totalBalance = (numbers: ClientNumber[]): number => r2(numbers.filter((n) => n.status !== 'ended').reduce((a, n) => a + n.balanceUsd, 0));
 
 export function validMarginInput(v: string): boolean {
   if (v.trim() === '') return true; // empty = use the default

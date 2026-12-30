@@ -15,16 +15,21 @@ import type { PlanTier } from '@/types';
  *    without the Voice ID and without any mention of ElevenLabs.
  *  - the client price per minute: (ElevenLabs cost + LLM cost) × (1 + margin%)
  *    (see `voiceMinutePrice` in useNumbersAdminStore). Shown as «المساعد الصوتي» next to
- *    the line (Twilio) and recording, all taken from the ONE calls balance.
+ *    the incoming minute and the recording, all taken from the balance of the NUMBER.
  *  - the limits: max instructions length, max call minutes, concurrent calls per client.
  *  - the disclosure message (read-only for the client; it is spoken first on every call).
  *  - a per-client stop (`voiceStops[clientId]`): the client sees «أوقفته الإدارة»
  *    and cannot turn the assistant back on by itself.
  * ------------------------------------------------------------------ */
 
-export type Dialect = 'gulf' | 'egyptian' | 'shami' | 'msa';
-export const DIALECTS: Dialect[] = ['gulf', 'egyptian', 'shami', 'msa'];
-export const DIALECT_LABEL: Record<Dialect, string> = { gulf: 'خليجية', egyptian: 'مصرية', shami: 'شامية', msa: 'فصحى' };
+/** the ids are the ones the client portal uses (`VOICE_AI.dialects`) */
+export type Dialect = 'white' | 'gulf' | 'egyptian' | 'levantine' | 'msa';
+/** «بيضاء» first: it is the default dialect */
+export const DIALECTS: Dialect[] = ['white', 'gulf', 'egyptian', 'levantine', 'msa'];
+export const DIALECT_LABEL: Record<Dialect, string> = { white: 'بيضاء (لكل الدول)', gulf: 'خليجية', egyptian: 'مصرية', levantine: 'شامية', msa: 'فصحى' };
+export const DIALECT_HINT: Partial<Record<Dialect, string>> = { white: 'لهجة بين العامية والفصحى، يفهمها الجميع' };
+/** the only voice the clients get today, and the ElevenLabs model behind it */
+export const BILAL = { name: 'بلال', voiceId: 'jN2L0WufWIAXnexEWTfh', description: 'Bilal A - Confident, grounded baritone', model: 'eleven_v4' } as const;
 
 export type Gender = 'female' | 'male';
 export const GENDER_LABEL: Record<Gender, string> = { female: 'أنثى', male: 'ذكر' };
@@ -132,25 +137,32 @@ export const VOICE_LIBRARY: LibraryVoice[] = [
   { voiceId: 'v_lib_Fm2sLq9Ud7Jt61PbYz0C', name: 'Fahad', gender: 'male', dialect: 'gulf', language: 'Arabic (Gulf)' },
   { voiceId: 'v_lib_Sa5kVn3Xe8Rw27QhMd4D', name: 'Salma', gender: 'female', dialect: 'egyptian', language: 'Arabic (Egypt)' },
   { voiceId: 'v_lib_Ka1pTc6Bg4Zy93LuNj5E', name: 'Karim', gender: 'male', dialect: 'egyptian', language: 'Arabic (Egypt)' },
-  { voiceId: 'v_lib_Re7wMd2Hs5Qx18VoKf6F', name: 'Reem', gender: 'female', dialect: 'shami', language: 'Arabic (Levant)' },
-  { voiceId: 'v_lib_Zi3nBa8Ly6Ct40DgPu7G', name: 'Ziad', gender: 'male', dialect: 'shami', language: 'Arabic (Levant)' },
+  { voiceId: 'v_lib_Re7wMd2Hs5Qx18VoKf6F', name: 'Reem', gender: 'female', dialect: 'levantine', language: 'Arabic (Levant)' },
+  { voiceId: 'v_lib_Zi3nBa8Ly6Ct40DgPu7G', name: 'Ziad', gender: 'male', dialect: 'levantine', language: 'Arabic (Levant)' },
   { voiceId: 'v_lib_No9eJr4Tk1Wv72SxHb8H', name: 'Nour', gender: 'female', dialect: 'msa', language: 'Arabic (MSA)' },
   { voiceId: 'v_lib_Om6uCf0Yq3Ae85IzRn9J', name: 'Omar', gender: 'male', dialect: 'msa', language: 'Arabic (MSA)' },
   { voiceId: 'v_lib_Ha4tPg7Vd2Lo56EkXs1K', name: 'Hala', gender: 'female', dialect: 'gulf', language: 'Arabic (Gulf)' },
   { voiceId: 'v_lib_Wa8yQs1Nf5Ub39CmJh2L', name: 'Wael', gender: 'male', dialect: 'egyptian', language: 'Arabic (Egypt)' },
-  { voiceId: 'v_lib_Lu2xDe9Ks7Pa64BrTv3M', name: 'Lubna', gender: 'female', dialect: 'shami', language: 'Arabic (Levant)' },
+  { voiceId: 'v_lib_Lu2xDe9Ks7Pa64BrTv3M', name: 'Lubna', gender: 'female', dialect: 'levantine', language: 'Arabic (Levant)' },
   { voiceId: 'v_lib_Ta5zHn3Mw0Jc81GyQi4N', name: 'Tarek', gender: 'male', dialect: 'msa', language: 'Arabic (MSA)' },
 ];
 
+/** «بلال» is the only visible voice, and the default of every dialect; the older voices stay in the list, hidden */
+const bilal = (d: Dialect, clients: number): VoiceItem => ({
+  id: `vc_bilal_${d}`, name: BILAL.name, gender: 'male', dialect: d, voiceId: BILAL.voiceId,
+  sampleText: 'أهلًا بك، معك بلال من الاستقبال. كيف أقدر أساعدك؟', visible: true, isDefault: true, clients,
+});
+const hidden = (v: Omit<VoiceItem, 'visible' | 'isDefault' | 'clients'>): VoiceItem => ({ ...v, visible: false, isDefault: false, clients: 0 });
 export const SEED_VOICES: VoiceItem[] = [
-  { id: 'vc_1', name: 'ليلى', gender: 'female', dialect: 'gulf', voiceId: 'v_el_Lq4n8Zp2XcT7hKa91Wd0', sampleText: 'مرحبًا بك، معك ليلى من الاستقبال. كيف أقدر أساعدك اليوم؟', visible: true, isDefault: true, clients: 7 },
-  { id: 'vc_2', name: 'فهد', gender: 'male', dialect: 'gulf', voiceId: 'v_el_Fh6s1Ye5MvB3gRj48Cn2', sampleText: 'أهلًا وسهلًا، معك فهد. تفضّل، كيف أخدمك؟', visible: true, isDefault: false, clients: 4 },
-  { id: 'vc_3', name: 'سلمى', gender: 'female', dialect: 'egyptian', voiceId: 'v_el_Sm9d3Ko7NuQ2fWb60Ta4', sampleText: 'أهلًا بيك، معاك سلمى. أقدر أساعدك في إيه؟', visible: true, isDefault: true, clients: 9 },
-  { id: 'vc_4', name: 'كريم', gender: 'male', dialect: 'egyptian', voiceId: 'v_el_Kr2p7Hx4LzC9eVa35Dm6', sampleText: 'مساء الخير، معاك كريم. اتفضل، محتاج إيه؟', visible: true, isDefault: false, clients: 5 },
-  { id: 'vc_5', name: 'ريم', gender: 'female', dialect: 'shami', voiceId: 'v_el_Rm5w8Jt1QgY6nBd72Uc8', sampleText: 'أهلين فيك، معك ريم. كيف فيني ساعدك؟', visible: true, isDefault: true, clients: 3 },
-  { id: 'vc_6', name: 'زياد', gender: 'male', dialect: 'shami', voiceId: 'v_el_Zd3k6Pa9WsE4hLn57Fy0', sampleText: 'مرحبا، معك زياد. شو بتحب أخدمك فيه؟', visible: true, isDefault: false, clients: 2 },
-  { id: 'vc_7', name: 'نور', gender: 'female', dialect: 'msa', voiceId: 'v_el_Nr7c2Gv5BmT1xKe83Ha2', sampleText: 'مرحبًا بكم، معكم نور. كيف يمكنني مساعدتكم؟', visible: true, isDefault: true, clients: 6 },
-  { id: 'vc_8', name: 'عمر', gender: 'male', dialect: 'msa', voiceId: 'v_el_Om1y4Dh8RfU6aWj29Pb4', sampleText: 'أهلًا بكم، معكم عمر. تفضّلوا بطلبكم.', visible: true, isDefault: false, clients: 4 },
+  bilal('white', 14), bilal('gulf', 6), bilal('egyptian', 5), bilal('levantine', 2), bilal('msa', 3),
+  hidden({ id: 'vc_1', name: 'ليلى', gender: 'female', dialect: 'gulf', voiceId: 'v_el_Lq4n8Zp2XcT7hKa91Wd0', sampleText: 'مرحبًا بك، معك ليلى من الاستقبال. كيف أقدر أساعدك اليوم؟' }),
+  hidden({ id: 'vc_2', name: 'فهد', gender: 'male', dialect: 'gulf', voiceId: 'v_el_Fh6s1Ye5MvB3gRj48Cn2', sampleText: 'أهلًا وسهلًا، معك فهد. تفضّل، كيف أخدمك؟' }),
+  hidden({ id: 'vc_3', name: 'سلمى', gender: 'female', dialect: 'egyptian', voiceId: 'v_el_Sm9d3Ko7NuQ2fWb60Ta4', sampleText: 'أهلًا بيك، معاك سلمى. أقدر أساعدك في إيه؟' }),
+  hidden({ id: 'vc_4', name: 'كريم', gender: 'male', dialect: 'egyptian', voiceId: 'v_el_Kr2p7Hx4LzC9eVa35Dm6', sampleText: 'مساء الخير، معاك كريم. اتفضل، محتاج إيه؟' }),
+  hidden({ id: 'vc_5', name: 'ريم', gender: 'female', dialect: 'levantine', voiceId: 'v_el_Rm5w8Jt1QgY6nBd72Uc8', sampleText: 'أهلين فيك، معك ريم. كيف فيني ساعدك؟' }),
+  hidden({ id: 'vc_6', name: 'زياد', gender: 'male', dialect: 'levantine', voiceId: 'v_el_Zd3k6Pa9WsE4hLn57Fy0', sampleText: 'مرحبا، معك زياد. شو بتحب أخدمك فيه؟' }),
+  hidden({ id: 'vc_7', name: 'نور', gender: 'female', dialect: 'msa', voiceId: 'v_el_Nr7c2Gv5BmT1xKe83Ha2', sampleText: 'مرحبًا بكم، معكم نور. كيف يمكنني مساعدتكم؟' }),
+  hidden({ id: 'vc_8', name: 'عمر', gender: 'male', dialect: 'msa', voiceId: 'v_el_Om1y4Dh8RfU6aWj29Pb4', sampleText: 'أهلًا بكم، معكم عمر. تفضّلوا بطلبكم.' }),
 ];
 
 export const SEED_VOICE_AI = (ago: (days: number) => string): VoiceAiConfig => ({
@@ -159,8 +171,9 @@ export const SEED_VOICE_AI = (ago: (days: number) => string): VoiceAiConfig => (
   allowedPlans: ['pro', 'business', 'enterprise'],
   limits: { maxConcurrent: 3, maxCallMinutes: 10, maxPromptChars: 4000 },
   disclosure: DEFAULT_DISCLOSURE,
-  dialects: { gulf: true, egyptian: true, shami: true, msa: true },
+  dialects: { white: true, gulf: true, egyptian: true, levantine: true, msa: true },
   voices: SEED_VOICES,
   llm: 'balanced',
-  elevenPerMinUsd: 0.08,
+  /** chosen so that the client price per minute is exactly $0.12: (0.0773 + 0.015) × 1.3 */
+  elevenPerMinUsd: 0.0773,
 });

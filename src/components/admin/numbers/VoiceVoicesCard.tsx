@@ -3,7 +3,7 @@ import { Copy, Mic, Pause, Pencil, Play, Plus, Search, Trash2 } from 'lucide-rea
 import { useConfirm } from '@components/ui';
 import { useUIStore } from '@/store/useUIStore';
 import { PERMS, isLastVisibleVoice, lastVisibleVoiceMessage, useCan, useNumbersAdminStore } from '@/store/useNumbersAdminStore';
-import { DIALECTS, DIALECT_LABEL, GENDER_LABEL, VOICE_LIBRARY, type Dialect, type Gender, type LibraryVoice, type VoiceItem } from '@/store/voiceAiData';
+import { BILAL, DIALECTS, DIALECT_HINT, DIALECT_LABEL, GENDER_LABEL, VOICE_LIBRARY, type Dialect, type Gender, type LibraryVoice, type VoiceItem } from '@/store/voiceAiData';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -69,7 +69,7 @@ export function VoiceVoicesCard(): JSX.Element {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<LibraryVoice | null>(null);
   const [editing, setEditing] = useState<VoiceItem | null>(null);
-  const [form, setForm] = useState<FormState>({ name: '', gender: 'female', dialect: 'gulf', sampleText: '' });
+  const [form, setForm] = useState<FormState>({ name: '', gender: 'female', dialect: DIALECTS[0], sampleText: '' });
   const [err, setErr] = useState('');
 
   const copy = async (v: string): Promise<void> => {
@@ -184,22 +184,37 @@ export function VoiceVoicesCard(): JSX.Element {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-base"><Mic className="h-4 w-4 text-primary" />الأصوات المتاحة للعملاء</CardTitle>
-            <p className="mt-1 text-xs text-muted-foreground">العميل يختار فقط من الأصوات التي اعتمدتها هنا. لكل لهجة مفعّلة صوت ظاهر واحد على الأقل، وواحد منها افتراضي.</p>
+            <p className="mt-1 text-xs text-muted-foreground">العميل يرى حاليًا صوتًا واحدًا فقط: «{BILAL.name}» (رجالي)، وهو الافتراضي في كل اللهجات. الأصوات الأخرى مخفية، ويمكنك إضافة صوت وإظهاره لاحقًا. لكل لهجة مفعّلة صوت ظاهر واحد على الأقل، وواحد منها افتراضي.</p>
           </div>
           <Button size="sm" className="h-9 gap-1.5" disabled={!canEdit} onClick={openAdd}>
             <Plus className="h-4 w-4" />
             إضافة صوت من ElevenLabs
           </Button>
         </div>
+        <div className="mt-3 rounded-lg border bg-muted/30 px-3 py-2 text-xs" dir="rtl">
+          <p className="mb-1 font-medium">بيانات صوت «{BILAL.name}» (للأدمن فقط، لا تظهر للعميل)</p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-muted-foreground">
+            <span className="flex items-center gap-1">ElevenLabs Voice ID: <code dir="ltr" className="text-foreground">{BILAL.voiceId}</code>
+              <Button variant="ghost" size="icon" className="h-6 w-6" aria-label="نسخ Voice ID" onClick={() => copy(BILAL.voiceId)}><Copy className="h-3 w-3" /></Button>
+            </span>
+            <span>الموديل: <code dir="ltr" className="text-foreground">{BILAL.model}</code></span>
+            <span dir="ltr">{BILAL.description}</span>
+          </div>
+        </div>
         <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="اللهجات المتاحة">
           <span className="text-xs text-muted-foreground">اللهجات المتاحة للعملاء:</span>
           {DIALECTS.map((d) => (
             <label key={d} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${voice.dialects[d] ? 'border-primary/40 bg-primary/5 text-primary' : 'text-muted-foreground'}`}>
-              {DIALECT_LABEL[d]}
+              <span title={DIALECT_HINT[d]}>{DIALECT_LABEL[d]}{d === DIALECTS[0] && <span className="ms-1 text-[11px] opacity-70">(الافتراضية)</span>}</span>
               <Switch checked={voice.dialects[d]} disabled={!canEdit} onCheckedChange={(on) => toggleDialect(d, on)} aria-label={`لهجة ${DIALECT_LABEL[d]}`} />
             </label>
           ))}
         </div>
+        {DIALECTS.some((d) => DIALECT_HINT[d]) && (
+          <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+            {DIALECTS.filter((d) => DIALECT_HINT[d]).map((d) => <li key={d}><b className="text-foreground">{DIALECT_LABEL[d]}:</b> {DIALECT_HINT[d]}</li>)}
+          </ul>
+        )}
       </CardHeader>
       <CardContent className="p-0">
         <Table>
@@ -211,7 +226,10 @@ export function VoiceVoicesCard(): JSX.Element {
           <TableBody>
             {voice.voices.map((v) => (
               <TableRow key={v.id} className={!v.visible ? 'opacity-60' : ''}>
-                <TableCell className="font-semibold">{v.name}</TableCell>
+                <TableCell className="font-semibold">
+                  {v.name}
+                  {!v.visible && <Badge variant="secondary" className="ms-2 text-[11px] font-normal">مخفي عن العملاء</Badge>}
+                </TableCell>
                 <TableCell><Badge variant="outline">{GENDER_LABEL[v.gender]}</Badge></TableCell>
                 <TableCell>
                   <Badge variant={voice.dialects[v.dialect] ? 'secondary' : 'outline'}>{DIALECT_LABEL[v.dialect]}</Badge>

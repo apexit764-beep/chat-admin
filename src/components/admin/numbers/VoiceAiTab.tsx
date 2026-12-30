@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Bot, Copy, KeyRound, Loader2, Save, ShieldCheck, SlidersHorizontal, Zap } from 'lucide-react';
 import { useConfirm } from '@components/ui';
 import { useUIStore } from '@/store/useUIStore';
-import { PERMS, useCan, useNumbersAdminStore, usd, voiceImpact } from '@/store/useNumbersAdminStore';
+import { PERMS, VOICE_AVAILABILITY_LABEL, useCan, useNumbersAdminStore, usd, voiceAvailability, voiceImpact, type VoiceAvailability } from '@/store/useNumbersAdminStore';
 import { LLM_OPTIONS, TIERS, TIER_LABEL, VOICE_WEBHOOKS, llmOf, type VoiceLimits } from '@/store/voiceAiData';
 import type { PlanTier } from '@/types';
+import { useAdminStore } from '@/store/useAdminStore';
 import { timeAgo } from '@/utils/format';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,7 @@ import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { NumField } from './shared';
+import { NumField, useClientName } from './shared';
 import { VoiceVoicesCard } from './VoiceVoicesCard';
 
 /* ----------------------------- 1.1 ElevenLabs account ----------------------------- */
@@ -249,6 +250,87 @@ function ServiceCard({ canEdit }: { canEdit: boolean }): JSX.Element {
   );
 }
 
+
+/* ----------------------------- 1.4 What the client sees ----------------------------- */
+
+const STATE_WHEN: Record<VoiceAvailability, string> = {
+  available: 'الخدمة شغّالة، وباقة العميل من الباقات المسموح لها، وغير موقوف للعميل.',
+  plan: 'باقة العميل ليست من «الباقات المسموح لها».',
+  off: 'إيقاف الخدمة العام.',
+  suspended: 'إيقاف المساعد لهذا العميل من الإدارة.',
+};
+
+function AvailabilityCard({ canEdit }: { canEdit: boolean }): JSX.Element {
+  const voice = useNumbersAdminStore((s) => s.voiceAi);
+  const stops = useNumbersAdminStore((s) => s.voiceStops);
+  const resume = useNumbersAdminStore((s) => s.voiceResumeClient);
+  const clients = useAdminStore((s) => s.clients);
+  const plans = useAdminStore((s) => s.plans);
+  const showToast = useUIStore((s) => s.showToast);
+  const { confirm } = useConfirm();
+  const clientName = useClientName();
+
+  const counts: Record<VoiceAvailability, number> = { available: 0, plan: 0, off: 0, suspended: 0 };
+  clients.forEach((c) => {
+    const tier = plans.find((p) => p.id === c.planId)?.tier;
+    counts[voiceAvailability(voice, tier, !!stops[c.id])] += 1;
+  });
+  const order: VoiceAvailability[] = ['available', 'plan', 'off', 'suspended'];
+  const stopped = Object.entries(stops);
+
+  const doResume = async (clientId: string): Promise<void> => {
+    const ok = await confirm({ title: `استئناف المساعد الصوتي لـ «${clientName(clientId)}»؟`, message: 'سيعود العميل لتشغيل المساعد الصوتي إن كانت باقته مسموحًا لها والخدمة شغّالة.', confirmText: 'استئناف', variant: 'warning' });
+    if (!ok) return;
+    resume(clientId);
+    showToast('تم استئناف المساعد الصوتي للعميل');
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base"><Bot className="h-4 w-4 text-primary" />ما يراه العميل</CardTitle>
+        <p className="text-xs text-muted-foreground">أربع حالات فقط عند العميل، بنفس كلماته. تتحدد من إعدادات الخدمة والباقات وإيقاف العميل.</p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {order.map((k) => (
+            <div key={k} className="flex items-start justify-between gap-3 rounded-lg border px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{VOICE_AVAILABILITY_LABEL[k]}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{STATE_WHEN[k]}</p>
+              </div>
+              <Badge variant="secondary" className="shrink-0" dir="ltr">{counts[k]} عميل</Badge>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
+          <span>الحدود عند العميل: تعليمات حتى <b className="text-foreground">{voice.limits.maxPromptChars.toLocaleString('en-US')}</b> حرف</span>
+          <span>مكالمة حتى <b className="text-foreground">{voice.limits.maxCallMinutes}</b> دقائق</span>
+          <span>حتى <b className="text-foreground">{voice.limits.maxConcurrent}</b> مكالمات متزامنة</span>
+        </div>
+        <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+          <span className="text-muted-foreground">رسالة الإفصاح: </span>{voice.disclosure}
+        </div>
+        <div>
+          <p className="mb-1.5 text-sm font-medium">العملاء الموقوف لهم المساعد ({stopped.length})</p>
+          {stopped.length === 0 ? (
+            <p className="text-xs text-muted-foreground">لا يوجد عميل موقوف. الإيقاف لعميل معيّن يتم من تاب «أرقام العميل».</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {stopped.map(([id, st]) => (
+                <li key={id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                  <div className="min-w-0 text-sm"><b>{clientName(id)}</b><p className="text-xs text-muted-foreground">السبب: {st.reason} · {timeAgo(st.at)} · بواسطة {st.by}</p></div>
+                  <Button variant="outline" size="sm" className="h-8 shrink-0" disabled={!canEdit} onClick={() => doResume(id)}>استئناف</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 /* ----------------------------- 1.5 LLM ----------------------------- */
 
 function LlmCard({ canEdit }: { canEdit: boolean }): JSX.Element {
@@ -300,6 +382,7 @@ export function VoiceAiTab(): JSX.Element {
         <WebhooksCard />
       </div>
       <ServiceCard canEdit={canEdit} />
+      <AvailabilityCard canEdit={canEdit} />
       <VoiceVoicesCard />
       <LlmCard canEdit={canEdit} />
     </div>

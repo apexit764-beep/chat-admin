@@ -52,7 +52,7 @@ export function TwilioTab(): JSX.Element {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base"><ShieldCheck className="h-4 w-4 text-primary" />حساب Twilio</CardTitle>
-            <p className="text-xs text-muted-foreground">حساب Qhub الواحد الذي تُشترى منه كل أرقام العملاء. الأدمن هنا للإدارة فقط: لا يتصل ولا يرسل من هذه الصفحة.</p>
+            <p className="text-xs text-muted-foreground">Twilio هو أحد مزوّدَي الأرقام (والآخر Telnyx للدول العربية). المزوّد لكل دولة ونوع رقم يُختار من «الأسعار والمكسب». الأدمن هنا للإدارة فقط: لا يتصل ولا يرسل من هذه الصفحة.</p>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="space-y-1.5 text-sm" dir="ltr">

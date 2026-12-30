@@ -90,8 +90,6 @@ const BUSINESS_LIMITS: PlanLimits = {
   dataSourceMinSyncMinutes: 15,
   dataSourcePrivateApi: 1,
   dataSourceAssistantSearch: 1,
-  phoneNumbers: 20,
-  numbersRecording: 1,
 };
 
 /**
@@ -99,7 +97,7 @@ const BUSINESS_LIMITS: PlanLimits = {
  * ولو ضُرب لصار رقماً سالباً يُقرأ «مخصّص» بالغلط.
  */
 /** switches and intervals are not quantities: they are never multiplied */
-const UNSCALED_LIMITS = ['dataSourcePrivateApi', 'dataSourceAssistantSearch', 'dataSourceMinSyncMinutes', 'numbersRecording'];
+const UNSCALED_LIMITS = ['dataSourcePrivateApi', 'dataSourceAssistantSearch', 'dataSourceMinSyncMinutes'];
 const scaleLimits = (base: PlanLimits, factor: number): PlanLimits =>
   Object.fromEntries(
     Object.entries(base).map(([k, v]) => [k, v === UNLIMITED || v === CUSTOM_LIMIT || UNSCALED_LIMITS.includes(k) ? v : v * factor]),
@@ -130,8 +128,6 @@ export const plans: Plan[] = [
       dataSourceMinSyncMinutes: 1440,
       dataSourcePrivateApi: 0,
       dataSourceAssistantSearch: 0,
-      phoneNumbers: 0,
-      numbersRecording: 0,
     },
     features: {
       mobile_app: true,
@@ -208,8 +204,6 @@ export const plans: Plan[] = [
       dataSourceMinSyncMinutes: 60,
       dataSourcePrivateApi: 0,
       dataSourceAssistantSearch: 1,
-      phoneNumbers: 1,
-      numbersRecording: 0,
     },
     features: {
       mobile_app: true,
@@ -293,8 +287,6 @@ export const plans: Plan[] = [
       dataSourceMinSyncMinutes: 15,
       dataSourcePrivateApi: 1,
       dataSourceAssistantSearch: 1,
-      phoneNumbers: 5,
-      numbersRecording: 1,
     },
     features: {
       mobile_app: true,
@@ -451,8 +443,6 @@ export const plans: Plan[] = [
       dataSourceMinSyncMinutes: -2,
       dataSourcePrivateApi: -2,
       dataSourceAssistantSearch: -2,
-      phoneNumbers: -2,
-      numbersRecording: -2,
     },
     features: {
       mobile_app: true,
@@ -540,7 +530,7 @@ export const plans: Plan[] = [
     nameAr: 'انتهاء الاشتراك',
     tagline: 'تُسند للعميل بعد انتهاء اشتراكه — بلا رسوم',
     features: Object.fromEntries(ALL_FEATURE_KEYS.map((k) => [k, true])),
-    limits: { conversations: -2, messages: -1, accounts: -2, agents: -2, contacts: -1, departments: -1, whatsappCampaigns: -2, emailCampaigns: -2, otpMessages: -2, aiAgents: -2, dataSources: -2, dataSourceRecords: -2, dataSourceSearches: -2, dataSourceMinSyncMinutes: -2, dataSourcePrivateApi: -2, dataSourceAssistantSearch: -2, phoneNumbers: -2, numbersRecording: -2 },
+    limits: { conversations: -2, messages: -1, accounts: -2, agents: -2, contacts: -1, departments: -1, whatsappCampaigns: -2, emailCampaigns: -2, otpMessages: -2, aiAgents: -2, dataSources: -2, dataSourceRecords: -2, dataSourceSearches: -2, dataSourceMinSyncMinutes: -2, dataSourcePrivateApi: -2, dataSourceAssistantSearch: -2 },
     // priced per deal from the plans page, like المؤسسات
     pricesPerCountry: {},
     adminOnly: true,
@@ -1263,6 +1253,11 @@ export type ActivityAction =
   | 'numbers_suspended'
   | 'numbers_reactivated'
   | 'numbers_released'
+  | 'numbers_ended'
+  | 'numbers_renewal_settings'
+  | 'numbers_doc_opened'
+  | 'numbers_telnyx_updated'
+  | 'internal_calls.price.update'
   | 'numbers_gift_credit'
   | 'numbers_balance_settings'
   | 'numbers_twilio_updated'
@@ -1302,7 +1297,7 @@ export const activityLog: ActivityEntry[] = [
   // Numbers and calls (the admin has no separate audit log: everything is here)
   { id: 'act_num_seed_1', action: 'numbers_prices_synced', actor: 'محمد الكندي', actorEmail: 'admin@apexes.click', actorRole: 'admin', target: 'أسعار Twilio', details: 'تحديث 24 سعرًا من Twilio، ولم تتغيّر نسب المكسب', timestamp: nowMinus(60 * 24 * 9) },
   { id: 'act_num_seed_2', action: 'numbers_pricing_updated', actor: 'محمد الكندي', actorEmail: 'admin@apexes.click', actorRole: 'admin', target: 'نسب المكسب', details: 'الإمارات: مكسب الأرقام 30% → 40%', timestamp: nowMinus(60 * 24 * 14) },
-  { id: 'act_num_seed_3', action: 'numbers_suspended', actor: 'النظام', actorEmail: '', actorRole: 'system', clientId: 'client_14', target: '+971561239876', details: 'تعليق رقم تلقائي · السبب: رصيد الاتصالات غير كافٍ لتجديد الإيجار', timestamp: nowMinus(60 * 24) },
+  { id: 'act_num_seed_3', action: 'numbers_ended', actor: 'محمد الكندي', actorEmail: 'admin@apexes.click', actorRole: 'admin', clientId: 'client_17', target: '+12125550199', details: 'إنهاء اشتراك رقم نيويورك نهائيًا وبدون استرداد · السبب: العميل لم يسدّد التجديد بعد المحاولتين', timestamp: nowMinus(60 * 24 * 5) },
   // Referral program
   { id: 'act_r1', action: 'referral_settings_updated', actor: 'محمد الكندي', actorEmail: 'admin@apexes.click', actorRole: 'admin', target: 'برنامج المروّجين', details: 'تعديل النقاط · نقاط باقة الأعمال (شهري): 1000 → 1500', timestamp: nowMinus(60 * 24 * 12) },
   // Vendors

@@ -3,12 +3,22 @@ import { Link } from 'react-router-dom';
 import { Eye, ExternalLink } from 'lucide-react';
 import { DataTable, Drawer, type Column } from '@components/ui';
 import { useAdminStore } from '@/store/useAdminStore';
-import { chargeCost, isLowBalance, minutePrice, useNumbersAdminStore, usd, usd4 } from '@/store/useNumbersAdminStore';
-import { avatarColor } from '@/utils/format';
+import { STATUS_LABEL, balanceBadge, chargeCost, internalCallsBadge, isWorking, totalBalance, useNumbersAdminStore, usd, type InternalCallsBadge, type NumberStatus } from '@/store/useNumbersAdminStore';
+import { avatarColor, formatDate } from '@/utils/format';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ClientNumbersTab } from './ClientNumbersTab';
+
+const STATUS_VARIANT: Record<NumberStatus, 'success' | 'warning' | 'secondary' | 'destructive' | 'default'> = {
+  active: 'success',
+  pending_docs: 'warning',
+  in_review: 'default',
+  pending_payment: 'warning',
+  payment_failed: 'destructive',
+  ended: 'secondary',
+};
+const STATUS_ORDER: NumberStatus[] = ['active', 'payment_failed', 'pending_payment', 'in_review', 'pending_docs', 'ended'];
 
 interface Row {
   id: string;
@@ -17,15 +27,16 @@ interface Row {
   country: string;
   plan: string;
   total: number;
-  active: number;
-  suspended: number;
-  waiting: number;
+  byStatus: Record<NumberStatus, number>;
+  /** the sum of the balances of the client's numbers (each number has its own balance) */
   balance: number;
-  /** the price of one call minute on the client's active numbers */
-  minute: number;
+  /** a working number whose balance is below one outbound minute */
+  hasOut: boolean;
   /** numbers the voice assistant answers (live), and whether the admin stopped it for this client */
   ai: number;
   aiStopped: boolean;
+  internal: InternalCallsBadge;
+  internalUntil: string | null;
   spend: number;
   profit: number;
 }
@@ -36,8 +47,9 @@ export function ClientsTab(): JSX.Element {
   const plans = useAdminStore((s) => s.plans);
   const numbers = useNumbersAdminStore((s) => s.numbers);
   const charges = useNumbersAdminStore((s) => s.charges);
-  const balances = useNumbersAdminStore((s) => s.balances);
   const pricing = useNumbersAdminStore((s) => s.pricing);
+  const internalClients = useNumbersAdminStore((s) => s.internalClients);
+  const lowUsd = useNumbersAdminStore((s) => s.balanceSettings.lowUsd);
   const voiceStops = useNumbersAdminStore((s) => s.voiceStops);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -47,8 +59,11 @@ export function ClientsTab(): JSX.Element {
     return ids.flatMap((id) => {
       const c = clients.find((x) => x.id === id);
       if (!c) return [];
-      const mine = numbers.filter((n) => n.clientId === id && n.status !== 'released');
+      const mine = numbers.filter((n) => n.clientId === id);
       const month = charges.filter((x) => x.clientId === id && new Date(x.at).getTime() >= since);
+      const byStatus: Record<NumberStatus, number> = { pending_docs: 0, in_review: 0, pending_payment: 0, active: 0, payment_failed: 0, ended: 0 };
+      mine.forEach((n) => { byStatus[n.status] += 1; });
+      const ic = internalClients[id];
       return [{
         id,
         name: c.companyName,
@@ -56,18 +71,18 @@ export function ClientsTab(): JSX.Element {
         country: c.country,
         plan: plans.find((p) => p.id === c.planId)?.nameAr ?? '—',
         total: mine.length,
-        active: mine.filter((n) => n.status === 'active').length,
-        suspended: mine.filter((n) => n.status === 'suspended').length,
-        waiting: mine.filter((n) => n.status === 'in_review' || n.status === 'pending_docs' || n.status === 'pending_payment').length,
-        balance: balances[id] ?? 0,
-        minute: minutePrice(pricing, numbers, id),
-        ai: mine.filter((n) => n.answeredBy === 'ai' && (n.status === 'active' || n.status === 'suspended')).length,
+        byStatus,
+        balance: totalBalance(mine),
+        hasOut: mine.some((n) => isWorking(n.status) && balanceBadge(pricing, n, lowUsd) === 'out'),
+        ai: mine.filter((n) => n.route.kind === 'ai' && isWorking(n.status)).length,
         aiStopped: !!voiceStops[id],
+        internal: internalCallsBadge(ic),
+        internalUntil: ic ? ic.until : null,
         spend: month.reduce((a, x) => a + x.clientUsd, 0),
         profit: month.reduce((a, x) => a + x.clientUsd - chargeCost(x), 0),
       }];
     });
-  }, [clients, plans, numbers, charges, balances, pricing, voiceStops]);
+  }, [clients, plans, numbers, charges, pricing, voiceStops, internalClients, lowUsd]);
 
   const columns: Column<Row>[] = [
     {
@@ -91,9 +106,9 @@ export function ClientsTab(): JSX.Element {
       cell: (r) => (
         <div className="flex flex-wrap items-center gap-1.5">
           <b>{r.total}</b>
-          {r.active > 0 && <Badge variant="success">{r.active} مفعّل</Badge>}
-          {r.waiting > 0 && <Badge variant="warning">{r.waiting} معلّق</Badge>}
-          {r.suspended > 0 && <Badge variant="destructive">{r.suspended} موقوف</Badge>}
+          {STATUS_ORDER.filter((st) => r.byStatus[st] > 0).map((st) => (
+            <Badge key={st} variant={STATUS_VARIANT[st]}>{r.byStatus[st]} {STATUS_LABEL[st]}</Badge>
+          ))}
         </div>
       ),
     },
@@ -109,13 +124,23 @@ export function ClientsTab(): JSX.Element {
         ),
     },
     {
-      key: 'balance', header: 'رصيد الاتصالات', accessor: (r) => r.balance,
+      key: 'balance', header: 'إجمالي أرصدة الأرقام', accessor: (r) => r.balance,
       cell: (r) => (
-        <div className="flex items-center gap-2" dir="ltr">
-          <b>{usd(r.balance)}</b>
-          {isLowBalance(r.balance, r.minute) && <Badge variant="warning" title={`أقل من سعر دقيقة مكالمة (${usd4(r.minute)})`}>أقل من سعر الدقيقة</Badge>}
+        <div className="flex flex-wrap items-center gap-2">
+          <b dir="ltr">{usd(r.balance)}</b>
+          {r.hasOut && <Badge variant="destructive">يوجد رقم نفد رصيده</Badge>}
         </div>
       ),
+    },
+    {
+      key: 'internal', header: 'المكالمات الداخلية', accessor: (r) => r.internal,
+      cell: (r) => {
+        const d = r.internalUntil ? formatDate(r.internalUntil) : '';
+        if (r.internal === 'active') return <Badge variant="success">مفعّلة حتى {d}</Badge>;
+        if (r.internal === 'ending') return <Badge variant="outline" className="border-transparent bg-orange-500 text-white">تنتهي {d}</Badge>;
+        if (r.internal === 'failed') return <Badge variant="destructive">فشل الدفع</Badge>;
+        return <Badge variant="secondary">غير مفعّلة</Badge>;
+      },
     },
     { key: 'spend', header: 'إنفاقه هذا الشهر', accessor: (r) => r.spend, cell: (r) => <span dir="ltr">{usd(r.spend)}</span>, hideOn: 'md' },
     { key: 'profit', header: 'ربحك هذا الشهر', accessor: (r) => r.profit, cell: (r) => <span className="font-semibold text-emerald-700" dir="ltr">{usd(r.profit)}</span>, hideOn: 'md' },
@@ -131,8 +156,6 @@ export function ClientsTab(): JSX.Element {
   ];
 
   const open = rows.find((r) => r.id === openId);
-  const client = clients.find((c) => c.id === openId);
-  const plan = plans.find((p) => p.id === client?.planId);
 
   return (
     <>
@@ -152,7 +175,7 @@ export function ClientsTab(): JSX.Element {
               <ExternalLink className="h-3.5 w-3.5" />
               فتح صفحة العميل
             </Link>
-            <ClientNumbersTab clientId={open.id} plan={plan} />
+            <ClientNumbersTab clientId={open.id} />
           </div>
         )}
       </Drawer>

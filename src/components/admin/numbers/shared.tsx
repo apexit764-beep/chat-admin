@@ -21,8 +21,8 @@ const VARIANT: Record<NumberStatus, 'success' | 'warning' | 'secondary' | 'destr
   pending_docs: 'warning',
   in_review: 'default',
   pending_payment: 'warning',
-  suspended: 'destructive',
-  released: 'secondary',
+  payment_failed: 'destructive',
+  ended: 'secondary',
 };
 export function NumStatus({ status }: { status: NumberStatus }): JSX.Element {
   return <Badge variant={VARIANT[status]}>{STATUS_LABEL[status]}</Badge>;
